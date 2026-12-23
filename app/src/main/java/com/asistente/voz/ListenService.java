@@ -230,9 +230,6 @@ public class ListenService extends Service implements RecognitionListener, andro
         // Parecido a un comando, o el nombre de una app sin decir "abrir".
         if (!list.isEmpty()) {
             String text = Commands.normalize(list.get(0));
-            for (Map.Entry<String, String> e : commands.entrySet()) {
-                if (Match.similarity(text, e.getKey()) > 0.78) { act(text, e.getValue()); return; }
-            }
             Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
             for (String app : new String[]{"tiktok", "youtube", "whatsapp"}) {
                 if (Match.similarity(appName(text), app) >= 0.8) { act(text, "abrir:" + app); return; }
@@ -244,7 +241,7 @@ public class ListenService extends Service implements RecognitionListener, andro
             bubble.show("Oí: " + text);
             Commands.log(this, "Oí «" + text + "» → no es un comando");
         }
-        again(150);
+        again(600);
     }
 
     @Override public void onError(int error) {
@@ -268,15 +265,12 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (control == null) { fail("Activá el permiso de Accesibilidad"); return; }
         if (action.equals("cerrar")) { turnOff(); return; }
         if (action.equals("apagar")) { sleepNow(); return; }
-        bubble.show("✓ " + text);
         Commands.log(this, "Oí «" + text + "» → " + action);
-        if (action.equals("subir") || action.equals("bajar")) mute(false);
-        control.run(action);
-        // Al abrir una app se duerme enseguida; si no, espera otro comando.
-        if (action.startsWith("abrir:")) { sleepNow(); return; }
-        handler.removeCallbacks(sleep);
-        handler.postDelayed(sleep, AWAKE_MS);
-        again(300);
+        // Una orden por cada "Nora": se calla, el video vuelve a sonar
+        // y la estrella se esconde para no tapar el deslizamiento.
+        stopEars();
+        handler.postDelayed(() -> { if (alive) control.run(action); }, 200);
+        handler.postDelayed(sleep, 800);
     }
 
     @Override public void onDestroy() {

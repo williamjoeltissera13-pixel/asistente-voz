@@ -60,6 +60,7 @@ final class Commands {
         for (Map.Entry<String, ?> e : new java.util.TreeMap<>(prefs(c).getAll()).entrySet()) {
             if (!e.getKey().startsWith("_")) result.put(e.getKey(), (String) e.getValue());
         }
+        result.put("fuera", "apagar"); // también para quien actualiza
         return result;
     }
 
