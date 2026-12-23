@@ -8,23 +8,25 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.widget.Toast;
-import java.util.ArrayList;
 import java.util.Map;
+import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.RecognitionListener;
+import org.vosk.android.SpeechService;
+import org.vosk.android.StorageService;
 
 /** Escucha el micrófono en forma continua. */
 public class ListenService extends Service implements RecognitionListener {
     static boolean running;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private SpeechRecognizer recognizer;
-    private final Runnable listen = this::startListening;
+    private Model model;
+    private SpeechService speech;
+    private Bubble bubble;
+    private boolean alive;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -39,72 +41,72 @@ public class ListenService extends Service implements RecognitionListener {
         Notification n = new Notification.Builder(this, "voz")
                 .setContentTitle("Asistente escuchando")
                 .setContentText("Tocá acá para apagarlo")
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_mic)
                 .setContentIntent(stop).setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 30) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(1, n);
-        startListening();
+        alive = true;
+        ControlService control = ControlService.instance;
+        if (control == null) { fail("Activá el permiso de Accesibilidad"); return START_NOT_STICKY; }
+        bubble = new Bubble(control, this::stopSelf);
+        bubble.show("Preparando…");
+        StorageService.unpack(this, "model-es", "model", loaded -> {
+            if (!alive) { loaded.close(); return; }
+            model = loaded;
+            try {
+                speech = new SpeechService(new Recognizer(model, 16000f), 16000f);
+                speech.startListening(this);
+                bubble.show("Te escucho");
+            } catch (Exception e) {
+                fail("No pude usar el micrófono");
+            }
+        }, e -> fail("No pude preparar el reconocimiento de voz"));
         return START_NOT_STICKY;
     }
 
-    private void startListening() {
-        if (!running) return;
-        if (recognizer != null) recognizer.destroy();
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-        recognizer.setRecognitionListener(this);
-        recognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR"));
+    private void fail(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        stopSelf();
     }
 
-    private void restart(long delay) {
-        handler.removeCallbacks(listen);
-        handler.postDelayed(listen, delay);
+    private static String read(String json, String key) {
+        try { return new JSONObject(json).optString(key); } catch (Exception e) { return ""; }
     }
 
-    @Override public void onResults(Bundle results) {
-        ArrayList<String> heard = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (heard != null && !heard.isEmpty()) handle(Commands.normalize(heard.get(0)));
-        restart(200);
+    @Override public void onPartialResult(String hypothesis) {
+        String text = read(hypothesis, "partial");
+        if (!text.isEmpty()) bubble.show(text + "…");
+    }
+
+    @Override public void onResult(String hypothesis) {
+        String text = Commands.normalize(read(hypothesis, "text"));
+        if (!text.isEmpty()) handle(text);
     }
 
     private void handle(String text) {
         ControlService control = ControlService.instance;
-        if (control == null) {
-            Toast.makeText(this, "Activá el permiso de Accesibilidad", Toast.LENGTH_LONG).show();
-            return;
-        }
+        if (control == null) { fail("Activá el permiso de Accesibilidad"); return; }
         Map<String, String> commands = Commands.all(this);
         String action = commands.get(text);
-        if (action == null && text.startsWith("abrir ")) action = "abrir:" + text.substring(6);
-        if (action == null && text.startsWith("abri ")) action = "abrir:" + text.substring(5);
-        if (action == null) return;
+        if (action == null && text.matches("(abrir|abri|abre) .+")) {
+            action = "abrir:" + text.substring(text.indexOf(' ') + 1);
+        }
+        if (action == null) { bubble.show("Oí: " + text); return; }
+        bubble.show("✓ " + text);
         if (action.equals("apagar")) stopSelf();
         else control.run(action);
     }
 
-    @Override public void onError(int error) {
-        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-            Toast.makeText(this, "Falta el permiso de micrófono", Toast.LENGTH_LONG).show();
-            stopSelf();
-            return;
-        }
-        boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
-        restart(quiet ? 200 : 2000);
-    }
+    @Override public void onFinalResult(String hypothesis) {}
+    @Override public void onError(Exception e) { fail("Se cortó el micrófono"); }
+    @Override public void onTimeout() {}
 
     @Override public void onDestroy() {
         running = false;
-        handler.removeCallbacks(listen);
-        if (recognizer != null) recognizer.destroy();
+        alive = false;
+        if (speech != null) { speech.stop(); speech.shutdown(); }
+        if (model != null) model.close();
+        if (bubble != null) bubble.remove();
         super.onDestroy();
     }
-
-    @Override public void onReadyForSpeech(Bundle params) {}
-    @Override public void onBeginningOfSpeech() {}
-    @Override public void onRmsChanged(float rmsdB) {}
-    @Override public void onBufferReceived(byte[] buffer) {}
-    @Override public void onEndOfSpeech() {}
-    @Override public void onPartialResults(Bundle partialResults) {}
-    @Override public void onEvent(int eventType, Bundle params) {}
 }

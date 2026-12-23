@@ -11,8 +11,8 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <application android:label="Asistente de voz" android:icon="@android:drawable/ic_btn_speak_now"
-        android:theme="@android:style/Theme.DeviceDefault">
+    <application android:label="Asistente de voz" android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

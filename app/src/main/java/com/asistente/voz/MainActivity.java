@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -25,46 +27,70 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(40, 40, 40, 40);
+        root.setPadding(dp(20), dp(24), dp(20), dp(24));
 
-        button(root, "1. Permitir micrófono", () -> {
+        root.addView(new OrbView(this), new LinearLayout.LayoutParams(-1, dp(170)));
+        title(root, "Asistente de voz", 28);
+
+        button(root, "🎙️  1. Permitir micrófono", 0xFF2A2A3D, () -> {
             if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{
                     Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 1);
             else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
         });
-        button(root, "2. Activar Accesibilidad",
+        button(root, "✋  2. Activar Accesibilidad", 0xFF2A2A3D,
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        button(root, "3. EMPEZAR A ESCUCHAR", () -> {
+        button(root, "▶️  3. Empezar a escuchar", 0xFF6C3CF0, () -> {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
                     || ControlService.instance == null) {
                 toast("Primero hacé los pasos 1 y 2");
                 return;
             }
             startForegroundService(new Intent(this, ListenService.class));
-            toast("Escuchando");
         });
-        button(root, "Apagar", () -> stopService(new Intent(this, ListenService.class)));
-        button(root, "+ Agregar comando", this::addDialog);
+        button(root, "⏹️  Apagar", 0xFF5A2233, () -> stopService(new Intent(this, ListenService.class)));
+        button(root, "➕  Agregar comando", 0xFF14606A, this::addDialog);
 
-        TextView help = new TextView(this);
-        help.setText("\nDecí \"abrir\" y el nombre de cualquier app.\nTus comandos (tocá uno para borrarlo):\n");
-        root.addView(help);
+        title(root, "💬 Decí «abrir» y el nombre de la app", 16);
+        title(root, "Tus comandos (tocá uno para borrarlo)", 14);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
+        scroll.setBackgroundColor(0xFF0F0F1A);
         scroll.addView(root);
         setContentView(scroll);
         refresh();
     }
 
-    private void button(LinearLayout parent, String text, Runnable onClick) {
+    private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density); }
+
+    private void title(LinearLayout parent, String text, int size) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size);
+        t.setTextColor(0xFFFFFFFF);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(12), 0, dp(12));
+        parent.addView(t);
+    }
+
+    private void button(LinearLayout parent, String text, int color, Runnable onClick) {
         Button b = new Button(this);
         b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(17);
+        b.setTextColor(0xFFFFFFFF);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(18));
+        b.setBackground(shape);
+        b.setPadding(dp(16), dp(14), dp(16), dp(14));
         b.setOnClickListener(v -> onClick.run());
-        parent.addView(b);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(0, dp(6), 0, dp(6));
+        parent.addView(b, p);
     }
 
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
@@ -72,11 +98,18 @@ public class MainActivity extends Activity {
     private void refresh() {
         list.removeAllViews();
         for (Map.Entry<String, String> e : Commands.all(this).entrySet()) {
-            button(list, "\"" + e.getKey() + "\"  →  " + describe(e.getValue()), () ->
+            button(list, icon(e.getValue()) + "  «" + e.getKey() + "»  →  " + describe(e.getValue()), 0xFF1C1C2B, () ->
                     new AlertDialog.Builder(this).setTitle("¿Borrar \"" + e.getKey() + "\"?")
                             .setPositiveButton("Borrar", (d, w) -> { Commands.remove(this, e.getKey()); refresh(); })
                             .setNegativeButton("No", null).show());
         }
+    }
+
+    private String icon(String action) {
+        if (action.startsWith("abrir:")) return "📱";
+        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇"};
+        for (int i = 0; i < icons.length; i++) if (Commands.ACTIONS[i].equals(action)) return icons[i];
+        return "✨";
     }
 
     private String describe(String action) {

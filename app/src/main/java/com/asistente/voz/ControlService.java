@@ -58,18 +58,18 @@ public class ControlService extends AccessibilityService {
         dispatchGesture(gesture.build(), null, null);
     }
 
-    /** Busca una app instalada por su nombre y la abre. */
+    /** Busca la app instalada que más se parezca a lo que se oyó. */
     void openApp(String name) {
-        String wanted = Commands.normalize(name).replace(" ", "");
-        if (wanted.isEmpty()) return;
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        String exact = null, partial = null;
+        String found = null;
+        double best = 0.6;
         for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
-            String label = Commands.normalize(info.loadLabel(getPackageManager()).toString()).replace(" ", "");
-            if (label.equals(wanted)) exact = info.activityInfo.packageName;
-            else if (label.startsWith(wanted)) partial = info.activityInfo.packageName;
+            double score = Match.similarity(name, info.loadLabel(getPackageManager()).toString());
+            if (score > best || (score == 1 && found == null)) {
+                best = score;
+                found = info.activityInfo.packageName;
+            }
         }
-        String found = exact != null ? exact : partial;
         Intent open = found == null ? null : getPackageManager().getLaunchIntentForPackage(found);
         if (open == null) {
             Toast.makeText(this, "No encontré la app: " + name, Toast.LENGTH_SHORT).show();
