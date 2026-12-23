@@ -39,14 +39,14 @@ final class Bubble {
         orb = new OrbView(service);
         orb.setOnClickListener(v -> onTap.run());
         box.addView(text);
-        box.addView(orb, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+        box.addView(orb, new LinearLayout.LayoutParams((int) (120 * d), (int) (120 * d)));
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        p.y = (int) (90 * d);
+        p.y = (int) (60 * d);
         windows.addView(box, p);
     }
 
@@ -57,6 +57,9 @@ final class Bubble {
         handler.removeCallbacks(hide);
         handler.postDelayed(hide, 2500);
     }
+
+    /** Solo se ve cuando el asistente está despierto. */
+    void visible(boolean on) { box.setVisibility(on ? View.VISIBLE : View.GONE); }
 
     void remove() {
         handler.removeCallbacks(hide);

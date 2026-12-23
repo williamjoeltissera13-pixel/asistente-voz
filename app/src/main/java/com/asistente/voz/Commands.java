@@ -13,7 +13,7 @@ final class Commands {
             "subir", "bajar", "apagar", "abrir"};
     static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
             "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
-            "Bajar volumen", "Dejar de escuchar", "Abrir una app"};
+            "Bajar volumen", "Dormir (esconder la estrella)", "Abrir una app"};
 
     private static SharedPreferences prefs(Context c) {
         SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
@@ -23,11 +23,21 @@ final class Commands {
                     .putString("anterior", "anterior").putString("atras", "atras")
                     .putString("inicio", "inicio").putString("pausa", "tocar")
                     .putString("me gusta", "megusta").putString("subir volumen", "subir")
-                    .putString("bajar volumen", "bajar").putString("dejar de escuchar", "apagar")
+                    .putString("bajar volumen", "bajar").putString("dejar de escuchar", "apagar").putString("chau", "apagar")
                     .apply();
         }
         return p;
     }
+
+    static String wakeWord(Context c) { return prefs(c).getString("_palabra", "estrella"); }
+
+    static void setWakeWord(Context c, String word) {
+        prefs(c).edit().putString("_palabra", normalize(word)).apply();
+    }
+
+    static boolean enabled(Context c) { return prefs(c).getBoolean("_prendido", false); }
+
+    static void setEnabled(Context c, boolean on) { prefs(c).edit().putBoolean("_prendido", on).apply(); }
 
     static String normalize(String s) {
         return Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)

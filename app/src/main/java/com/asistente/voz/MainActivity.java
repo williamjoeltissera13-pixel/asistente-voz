@@ -8,7 +8,9 @@ import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -45,9 +47,22 @@ public class MainActivity extends Activity {
                 toast("Primero hacé los pasos 1 y 2");
                 return;
             }
+            Commands.setEnabled(this, true);
             startForegroundService(new Intent(this, ListenService.class));
         });
-        button(root, "⏹️  Apagar", 0xFF5A2233, () -> stopService(new Intent(this, ListenService.class)));
+        button(root, "⏹️  Apagar", 0xFF5A2233, () -> {
+            Commands.setEnabled(this, false);
+            stopService(new Intent(this, ListenService.class));
+        });
+        button(root, "⭐  Cambiar la palabra para despertarlo", 0xFF3A2A66, this::wakeDialog);
+        button(root, "🔋  Dejarlo siempre en segundo plano", 0xFF2A2A3D, () -> {
+            if (getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
+                toast("Ya está permitido");
+                return;
+            }
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        });
         button(root, "➕  Agregar comando", 0xFF14606A, this::addDialog);
 
         title(root, "💬 Decí «abrir» y el nombre de la app", 16);
@@ -62,6 +77,30 @@ public class MainActivity extends Activity {
         scroll.addView(root);
         setContentView(scroll);
         refresh();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // Si estaba prendido y el sistema lo cerró, vuelve a arrancar.
+        if (Commands.enabled(this) && !ListenService.running && ControlService.instance != null
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startForegroundService(new Intent(this, ListenService.class));
+        }
+    }
+
+    private void wakeDialog() {
+        EditText word = new EditText(this);
+        word.setText(Commands.wakeWord(this));
+        new AlertDialog.Builder(this).setTitle("Palabra para despertarlo")
+                .setMessage("Usá una palabra común en castellano.").setView(word)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    if (Commands.normalize(word.getText().toString()).isEmpty()) return;
+                    Commands.setWakeWord(this, word.getText().toString());
+                    stopService(new Intent(this, ListenService.class));
+                    Commands.setEnabled(this, false);
+                    toast("Guardado. Tocá Empezar a escuchar");
+                })
+                .setNegativeButton("Cancelar", null).show();
     }
 
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density); }
