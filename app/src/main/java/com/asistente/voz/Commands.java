@@ -10,10 +10,11 @@ import java.util.Map;
 /** Lista de comandos: frase -> acción. Se guarda en el celular. */
 final class Commands {
     static final String[] ACTIONS = {"siguiente", "anterior", "atras", "inicio", "tocar", "megusta",
-            "subir", "bajar", "apagar", "abrir"};
+            "subir", "bajar", "apagar",
+            "cerrar", "recientes", "avisos", "abrir"};
     static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
             "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
-            "Bajar volumen", "Dormir (esconder la estrella)", "Abrir una app"};
+            "Bajar volumen", "Dormir (esconder la estrella)", "Apagar del todo", "Apps recientes", "Ver notificaciones", "Abrir una app"};
 
     private static SharedPreferences prefs(Context c) {
         SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
@@ -23,13 +24,14 @@ final class Commands {
                     .putString("anterior", "anterior").putString("atras", "atras")
                     .putString("inicio", "inicio").putString("pausa", "tocar")
                     .putString("me gusta", "megusta").putString("subir volumen", "subir")
-                    .putString("bajar volumen", "bajar").putString("dejar de escuchar", "apagar").putString("chau", "apagar")
+                    .putString("bajar volumen", "bajar").putString("dejar de escuchar", "apagar").putString("chau", "apagar").putString("duerme", "cerrar").putString("duermete", "cerrar")
+                    .putString("videos", "abrir:tiktok").putString("mensajes", "abrir:whatsapp")
                     .apply();
         }
         return p;
     }
 
-    static String wakeWord(Context c) { return prefs(c).getString("_palabra", "estrella"); }
+    static String wakeWord(Context c) { return prefs(c).getString("_palabra", "nora"); }
 
     static void setWakeWord(Context c, String word) {
         prefs(c).edit().putString("_palabra", normalize(word)).apply();
@@ -53,7 +55,14 @@ final class Commands {
     }
 
     static void put(Context c, String phrase, String action) {
-        prefs(c).edit().putString(normalize(phrase), action).apply();
+        prefs(c).edit().putString(normalize(phrase), action)
+                .putString("_voz_" + normalize(phrase), phrase.toLowerCase(Locale.ROOT).trim()).apply();
+    }
+
+    /** La frase con acentos, como la necesita el reconocimiento de voz. */
+    static String spoken(Context c, String key) {
+        String fallback = key.equals("atras") ? "atrás" : key.equals("duermete") ? "duérmete" : key;
+        return prefs(c).getString("_voz_" + key, fallback);
     }
 
     static void remove(Context c, String phrase) {

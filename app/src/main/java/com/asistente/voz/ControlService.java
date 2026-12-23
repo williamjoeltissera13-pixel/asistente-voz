@@ -27,6 +27,8 @@ public class ControlService extends AccessibilityService {
             case "anterior": swipe(0.25f, 0.75f); break;
             case "atras": performGlobalAction(GLOBAL_ACTION_BACK); break;
             case "inicio": performGlobalAction(GLOBAL_ACTION_HOME); break;
+            case "recientes": performGlobalAction(GLOBAL_ACTION_RECENTS); break;
+            case "avisos": performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
             case "tocar": tap(1); break;
             case "megusta": tap(2); break;
             case "subir":

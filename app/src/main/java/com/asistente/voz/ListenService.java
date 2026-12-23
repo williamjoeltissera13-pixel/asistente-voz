@@ -19,6 +19,12 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.widget.Toast;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+import android.content.pm.ResolveInfo;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
@@ -37,6 +43,7 @@ public class ListenService extends Service implements RecognitionListener {
     private boolean alive, awake;
     private String lastAction = "";
     private long lastTime;
+    private Map<String, String> known = new LinkedHashMap<>();
     private final Runnable sleep = () -> listen(false);
 
     /** Con la pantalla apagada no usa el micrófono, para cuidar la batería. */
@@ -97,6 +104,45 @@ public class ListenService extends Service implements RecognitionListener {
         speech = null;
     }
 
+    private String vocabulary() {
+        Set<String> phrases = new LinkedHashSet<>();
+        known = new LinkedHashMap<>();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
+            String label = info.loadLabel(getPackageManager()).toString();
+            addApp(phrases, label.toLowerCase(new Locale("es")).replaceAll("[^\\p{L} ]", " ").trim(), label);
+        }
+        // Cómo suenan en castellano los nombres en inglés
+        addApp(phrases, "tic toc", "tiktok");
+        addApp(phrases, "guasa", "whatsapp");
+        addApp(phrases, "guasap", "whatsapp");
+        addApp(phrases, "yutub", "youtube");
+        for (Map.Entry<String, String> e : Commands.all(this).entrySet()) {
+            phrases.add(Commands.spoken(this, e.getKey()));
+            known.put(e.getKey(), e.getValue());
+        }
+        JSONArray list = new JSONArray(phrases);
+        list.put("[unk]");
+        return list.toString();
+    }
+
+    private void addApp(Set<String> phrases, String said, String app) {
+        if (said.isEmpty()) return;
+        for (String verb : new String[]{"abrir", "abre", "abrí"}) {
+            phrases.add(verb + " " + said);
+            known.put(Commands.normalize(verb + " " + said), "abrir:" + app);
+        }
+    }
+
+    private boolean couldContinue(String text) {
+        for (String phrase : known.keySet()) if (phrase.startsWith(text + " ")) return true;
+        return false;
+    }
+
+    private static String clean(String heard) {
+        return Commands.normalize(heard.replace("[unk]", " ")).replaceAll(" +", " ");
+    }
+
     /** Dormido solo busca la palabra clave; despierto entiende los comandos. */
     private void listen(boolean wake) {
         handler.removeCallbacks(sleep);
@@ -106,7 +152,7 @@ public class ListenService extends Service implements RecognitionListener {
         bubble.visible(wake);
         if (!getSystemService(PowerManager.class).isInteractive()) return;
         try {
-            Recognizer recognizer = wake ? new Recognizer(model, 16000f)
+            Recognizer recognizer = wake ? new Recognizer(model, 16000f, vocabulary())
                     : new Recognizer(model, 16000f, "[\"" + Commands.wakeWord(this) + "\", \"[unk]\"]");
             speech = new SpeechService(recognizer, 16000f);
             speech.startListening(this);
@@ -130,20 +176,20 @@ public class ListenService extends Service implements RecognitionListener {
     }
 
     @Override public void onPartialResult(String hypothesis) {
-        String text = Commands.normalize(read(hypothesis, "partial"));
+        String text = clean(read(hypothesis, "partial"));
         if (text.isEmpty()) return;
         if (!awake) { wakeIfHeard(text); return; }
         bubble.show(text + "…");
         // Si ya es un comando exacto, no espera a que termines de hablar.
-        String action = Commands.all(this).get(text);
-        if (action != null) {
+        String action = known.get(text);
+        if (action != null && !couldContinue(text)) {
             act(text, action);
             if (speech != null) speech.reset();
         }
     }
 
     @Override public void onResult(String hypothesis) {
-        String text = Commands.normalize(read(hypothesis, "text"));
+        String text = clean(read(hypothesis, "text"));
         if (text.isEmpty()) return;
         if (!awake) { wakeIfHeard(text); return; }
         handle(text);
@@ -154,7 +200,7 @@ public class ListenService extends Service implements RecognitionListener {
     }
 
     private void handle(String text) {
-        Map<String, String> commands = Commands.all(this);
+        Map<String, String> commands = known;
         String action = commands.get(text);
         if (action == null && text.matches("(abrir|abri|abre|habre) .+")) {
             action = "abrir:" + text.substring(text.indexOf(' ') + 1);
@@ -180,7 +226,8 @@ public class ListenService extends Service implements RecognitionListener {
         bubble.show("✓ " + text);
         handler.removeCallbacks(sleep);
         handler.postDelayed(sleep, AWAKE_MS);
-        if (action.equals("apagar")) listen(false);
+        if (action.equals("cerrar")) turnOff();
+        else if (action.equals("apagar")) listen(false);
         else control.run(action);
     }
 

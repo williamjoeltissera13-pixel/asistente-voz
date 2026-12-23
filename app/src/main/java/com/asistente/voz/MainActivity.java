@@ -21,6 +21,9 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.TreeSet;
+import android.content.pm.ResolveInfo;
 
 public class MainActivity extends Activity {
     private LinearLayout list;
@@ -146,7 +149,7 @@ public class MainActivity extends Activity {
 
     private String icon(String action) {
         if (action.startsWith("abrir:")) return "📱";
-        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇"};
+        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇", "🛑", "🗂️", "🔔"};
         for (int i = 0; i < icons.length; i++) if (Commands.ACTIONS[i].equals(action)) return icons[i];
         return "✨";
     }
@@ -167,22 +170,32 @@ public class MainActivity extends Activity {
         phrase.setHint("Lo que vas a decir");
         Spinner action = new Spinner(this);
         action.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Commands.NAMES));
-        EditText app = new EditText(this);
-        app.setHint("Nombre de la app (solo para Abrir)");
+        TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
+            names.add(info.loadLabel(getPackageManager()).toString());
+        }
+        Spinner app = new Spinner(this);
+        app.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+                new ArrayList<>(names)));
+        TextView appLabel = new TextView(this);
+        appLabel.setText("App (solo si elegiste «Abrir una app»):");
         form.addView(phrase);
         form.addView(action);
+        form.addView(appLabel);
         form.addView(app);
         new AlertDialog.Builder(this).setTitle("Nuevo comando").setView(form)
                 .setPositiveButton("Guardar", (d, w) -> {
-                    String said = Commands.normalize(phrase.getText().toString());
+                    String said = phrase.getText().toString().trim();
                     String chosen = Commands.ACTIONS[action.getSelectedItemPosition()];
-                    String appName = app.getText().toString().trim();
-                    if (said.isEmpty() || (chosen.equals("abrir") && appName.isEmpty())) {
+                    String appName = String.valueOf(app.getSelectedItem());
+                    if (Commands.normalize(said).isEmpty() || (chosen.equals("abrir") && appName.isEmpty())) {
                         toast("Faltan datos, no se guardó");
                         return;
                     }
                     Commands.put(this, said, chosen.equals("abrir") ? "abrir:" + appName : chosen);
                     refresh();
+                    toast("Guardado");
                 })
                 .setNegativeButton("Cancelar", null).show();
     }
