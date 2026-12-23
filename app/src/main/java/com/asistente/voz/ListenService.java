@@ -7,24 +7,22 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.IntentFilter;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.PowerManager;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.widget.Toast;
+import java.util.ArrayList;
 import java.util.Map;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Set;
-import android.content.pm.ResolveInfo;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
@@ -32,28 +30,29 @@ import org.vosk.android.RecognitionListener;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
-/** Escucha el micrófono en forma continua. */
-public class ListenService extends Service implements RecognitionListener {
+/**
+ * Dormido: Vosk busca solo la palabra clave, sin internet.
+ * Despierto: el reconocimiento de Google entiende los comandos, con el video en silencio.
+ */
+public class ListenService extends Service implements RecognitionListener, android.speech.RecognitionListener {
     static boolean running;
-    private static final long AWAKE_MS = 8000;
+    private static final long AWAKE_MS = 7000;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Model model;
-    private SpeechService speech;
+    private SpeechService wakeEar;
+    private SpeechRecognizer commandEar;
     private Bubble bubble;
-    private boolean alive, awake;
+    private boolean alive, awake, muted;
     private String lastAction = "";
     private long lastTime;
-    private Map<String, String> known = new LinkedHashMap<>();
-    private final Runnable sleep = () -> listen(false);
+    private final Runnable sleep = this::sleepNow;
+    private final Runnable hear = this::hearCommand;
 
-    /** Con la pantalla apagada no usa el micrófono, para cuidar la batería. */
+    /** Con la pantalla apagada no usa el micrófono. */
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
-                handler.removeCallbacks(sleep);
-                stopMic();
-                if (bubble != null) bubble.visible(false);
-            } else listen(false);
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) stopEars();
+            else sleepNow();
         }
     };
 
@@ -69,16 +68,20 @@ public class ListenService extends Service implements RecognitionListener {
         PendingIntent stop = PendingIntent.getService(this, 0,
                 new Intent(this, ListenService.class).setAction("parar"), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "voz")
-                .setContentTitle("Asistente escuchando")
-                .setContentText("Tocá acá para apagarlo")
+                .setContentTitle("Nora está prendida")
+                .setContentText("Tocá acá para apagarla")
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentIntent(stop).setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 30) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(1, n);
-        alive = true;
         ControlService control = ControlService.instance;
         if (control == null) { fail("Activá el permiso de Accesibilidad"); return START_NOT_STICKY; }
-        bubble = new Bubble(control, () -> listen(false));
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            fail("Falta el reconocimiento de voz de Google");
+            return START_NOT_STICKY;
+        }
+        alive = true;
+        bubble = new Bubble(control, this::sleepNow);
         bubble.show("Preparando…");
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
@@ -86,84 +89,10 @@ public class ListenService extends Service implements RecognitionListener {
         StorageService.unpack(this, "model-es", "model", loaded -> {
             if (!alive) { loaded.close(); return; }
             model = loaded;
-            listen(false);
+            sleepNow();
             Toast.makeText(this, "Decí «" + Commands.wakeWord(this) + "»", Toast.LENGTH_LONG).show();
         }, e -> fail("No pude preparar el reconocimiento de voz"));
         return START_STICKY;
-    }
-
-    private void turnOff() {
-        Commands.setEnabled(this, false);
-        stopSelf();
-    }
-
-    private void stopMic() {
-        if (speech == null) return;
-        speech.stop();
-        speech.shutdown();
-        speech = null;
-    }
-
-    private String vocabulary() {
-        Set<String> phrases = new LinkedHashSet<>();
-        known = new LinkedHashMap<>();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
-            String label = info.loadLabel(getPackageManager()).toString();
-            addApp(phrases, label.toLowerCase(new Locale("es")).replaceAll("[^\\p{L} ]", " ").trim(), label);
-        }
-        // Cómo suenan en castellano los nombres en inglés
-        addApp(phrases, "tic toc", "tiktok");
-        addApp(phrases, "guasa", "whatsapp");
-        addApp(phrases, "guasap", "whatsapp");
-        addApp(phrases, "yutub", "youtube");
-        for (Map.Entry<String, String> e : Commands.all(this).entrySet()) {
-            phrases.add(Commands.spoken(this, e.getKey()));
-            known.put(e.getKey(), e.getValue());
-        }
-        JSONArray list = new JSONArray(phrases);
-        list.put("[unk]");
-        return list.toString();
-    }
-
-    private void addApp(Set<String> phrases, String said, String app) {
-        if (said.isEmpty()) return;
-        for (String verb : new String[]{"abrir", "abre", "abrí"}) {
-            phrases.add(verb + " " + said);
-            known.put(Commands.normalize(verb + " " + said), "abrir:" + app);
-        }
-    }
-
-    private boolean couldContinue(String text) {
-        for (String phrase : known.keySet()) if (phrase.startsWith(text + " ")) return true;
-        return false;
-    }
-
-    private static String clean(String heard) {
-        return Commands.normalize(heard.replace("[unk]", " ")).replaceAll(" +", " ");
-    }
-
-    /** Dormido solo busca la palabra clave; despierto entiende los comandos. */
-    private void listen(boolean wake) {
-        handler.removeCallbacks(sleep);
-        if (!alive || model == null) return;
-        stopMic();
-        awake = wake;
-        bubble.visible(wake);
-        if (!getSystemService(PowerManager.class).isInteractive()) return;
-        try {
-            Recognizer recognizer = wake ? new Recognizer(model, 16000f, vocabulary())
-                    : new Recognizer(model, 16000f, "[\"" + Commands.wakeWord(this) + "\", \"[unk]\"]");
-            speech = new SpeechService(recognizer, 16000f);
-            speech.startListening(this);
-        } catch (Exception e) {
-            fail("No pude usar el micrófono");
-            return;
-        }
-        if (wake) {
-            bubble.show("Te escucho");
-            handler.postDelayed(sleep, AWAKE_MS);
-        }
     }
 
     private void fail(String message) {
@@ -171,78 +100,180 @@ public class ListenService extends Service implements RecognitionListener {
         stopSelf();
     }
 
-    private static String read(String json, String key) {
-        try { return new JSONObject(json).optString(key); } catch (Exception e) { return ""; }
+    private void turnOff() {
+        Commands.setEnabled(this, false);
+        stopSelf();
     }
 
-    @Override public void onPartialResult(String hypothesis) {
-        String text = clean(read(hypothesis, "partial"));
-        if (text.isEmpty()) return;
-        if (!awake) { wakeIfHeard(text); return; }
-        bubble.show(text + "…");
-        // Si ya es un comando exacto, no espera a que termines de hablar.
-        String action = known.get(text);
-        if (action != null && !couldContinue(text)) {
-            act(text, action);
-            if (speech != null) speech.reset();
-        }
+    private void mute(boolean on) {
+        if (on == muted) return;
+        getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                on ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
+        muted = on;
     }
 
-    @Override public void onResult(String hypothesis) {
-        String text = clean(read(hypothesis, "text"));
-        if (text.isEmpty()) return;
-        if (!awake) { wakeIfHeard(text); return; }
-        handle(text);
-    }
-
-    private void wakeIfHeard(String text) {
-        if ((" " + text + " ").contains(" " + Commands.wakeWord(this) + " ")) listen(true);
-    }
-
-    private void handle(String text) {
-        Map<String, String> commands = known;
-        String action = commands.get(text);
-        if (action == null && text.matches("(abrir|abri|abre|habre) .+")) {
-            action = "abrir:" + text.substring(text.indexOf(' ') + 1);
-        }
-        if (action == null) {
-            double best = 0.78;
-            for (Map.Entry<String, String> e : commands.entrySet()) {
-                double score = Match.similarity(text, e.getKey());
-                if (score > best) { best = score; action = e.getValue(); }
-            }
-        }
-        if (action == null) { bubble.show("Oí: " + text); return; }
-        act(text, action);
-    }
-
-    private void act(String text, String action) {
-        long now = System.currentTimeMillis();
-        if (action.equals(lastAction) && now - lastTime < 900) return;
-        lastAction = action;
-        lastTime = now;
-        ControlService control = ControlService.instance;
-        if (control == null) { fail("Activá el permiso de Accesibilidad"); return; }
-        bubble.show("✓ " + text);
+    private void stopEars() {
         handler.removeCallbacks(sleep);
-        handler.postDelayed(sleep, AWAKE_MS);
-        if (action.equals("cerrar")) turnOff();
-        else if (action.equals("apagar")) listen(false);
-        else control.run(action);
+        handler.removeCallbacks(hear);
+        awake = false;
+        if (wakeEar != null) { wakeEar.stop(); wakeEar.shutdown(); wakeEar = null; }
+        if (commandEar != null) { commandEar.destroy(); commandEar = null; }
+        if (bubble != null) bubble.visible(false);
+        mute(false);
     }
 
+    private void sleepNow() {
+        stopEars();
+        if (!alive || model == null || !getSystemService(PowerManager.class).isInteractive()) return;
+        try {
+            String grammar = "[\"" + Commands.wakeWord(this) + "\", \"[unk]\"]";
+            wakeEar = new SpeechService(new Recognizer(model, 16000f, grammar), 16000f);
+            wakeEar.startListening(this);
+        } catch (Exception e) {
+            fail("No pude usar el micrófono");
+        }
+    }
+
+    private void wake() {
+        stopEars();
+        awake = true;
+        mute(true);
+        bubble.visible(true);
+        bubble.show("Esperá…");
+        handler.postDelayed(sleep, AWAKE_MS);
+        handler.postDelayed(hear, 100);
+    }
+
+    private void hearCommand() {
+        if (!alive || !awake) return;
+        if (commandEar == null) {
+            commandEar = SpeechRecognizer.createSpeechRecognizer(this);
+            commandEar.setRecognitionListener(this);
+        }
+        commandEar.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5));
+    }
+
+    private void again(long delay) {
+        handler.removeCallbacks(hear);
+        handler.postDelayed(hear, delay);
+    }
+
+    // ---------- Palabra clave (Vosk) ----------
+
+    private void checkWake(String json, String key) {
+        if (awake) return;
+        String text = "";
+        try { text = Commands.normalize(new JSONObject(json).optString(key)); } catch (Exception ignored) {}
+        if ((" " + text + " ").contains(" " + Commands.wakeWord(this) + " ")) wake();
+    }
+
+    @Override public void onPartialResult(String hypothesis) { checkWake(hypothesis, "partial"); }
+    @Override public void onResult(String hypothesis) { checkWake(hypothesis, "text"); }
     @Override public void onFinalResult(String hypothesis) {}
     @Override public void onError(Exception e) { fail("Se cortó el micrófono"); }
     @Override public void onTimeout() {}
 
+    // ---------- Comandos (Google) ----------
+
+    private static ArrayList<String> heard(Bundle b) {
+        ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    @Override public void onReadyForSpeech(Bundle params) { if (awake) bubble.show("Te escucho"); }
+
+    @Override public void onPartialResults(Bundle results) {
+        ArrayList<String> list = heard(results);
+        if (!awake || list.isEmpty()) return;
+        String text = Commands.normalize(list.get(0));
+        if (text.isEmpty()) return;
+        bubble.show(text + "…");
+        // Si ya es un comando exacto, no espera a que termines.
+        Map<String, String> commands = Commands.all(this);
+        String action = commands.get(text);
+        if (action == null) return;
+        for (String phrase : commands.keySet()) if (phrase.startsWith(text + " ")) return;
+        commandEar.cancel();
+        act(text, action);
+    }
+
+    @Override public void onResults(Bundle results) {
+        if (!awake) return;
+        ArrayList<String> list = heard(results);
+        Map<String, String> commands = Commands.all(this);
+        // Google da varias opciones de lo que pudo oír: se prueban todas.
+        for (String option : list) {
+            String text = Commands.normalize(option);
+            String action = commands.get(text);
+            if (action == null && text.matches("(abrir|abri|abre|abrime|habre) .+")) {
+                action = "abrir:" + text.substring(text.indexOf(' ') + 1);
+            }
+            if (action != null) { act(text, action); return; }
+        }
+        // Parecido a un comando, o el nombre de una app sin decir "abrir".
+        if (!list.isEmpty()) {
+            String text = Commands.normalize(list.get(0));
+            for (Map.Entry<String, String> e : commands.entrySet()) {
+                if (Match.similarity(text, e.getKey()) > 0.78) { act(text, e.getValue()); return; }
+            }
+            Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
+                String label = info.loadLabel(getPackageManager()).toString();
+                if (Match.similarity(text, label) > 0.85) { act(text, "abrir:" + label); return; }
+            }
+            bubble.show("Oí: " + text);
+        }
+        again(150);
+    }
+
+    @Override public void onError(int error) {
+        if (!awake) return;
+        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { fail("Falta el permiso de micrófono"); return; }
+        if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+            bubble.show("Sin internet");
+        }
+        if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+            if (commandEar != null) { commandEar.destroy(); commandEar = null; }
+        }
+        again(400);
+    }
+
+    private void act(String text, String action) {
+        long now = System.currentTimeMillis();
+        if (action.equals(lastAction) && now - lastTime < 900) { again(300); return; }
+        lastAction = action;
+        lastTime = now;
+        ControlService control = ControlService.instance;
+        if (control == null) { fail("Activá el permiso de Accesibilidad"); return; }
+        if (action.equals("cerrar")) { turnOff(); return; }
+        if (action.equals("apagar")) { sleepNow(); return; }
+        bubble.show("✓ " + text);
+        if (action.equals("subir") || action.equals("bajar")) mute(false);
+        control.run(action);
+        // Al abrir una app se duerme enseguida; si no, espera otro comando.
+        if (action.startsWith("abrir:")) { sleepNow(); return; }
+        handler.removeCallbacks(sleep);
+        handler.postDelayed(sleep, AWAKE_MS);
+        again(300);
+    }
+
     @Override public void onDestroy() {
         running = false;
-        handler.removeCallbacks(sleep);
-        if (alive && bubble != null) unregisterReceiver(screen);
+        if (alive) unregisterReceiver(screen);
         alive = false;
-        stopMic();
+        stopEars();
         if (model != null) model.close();
         if (bubble != null) bubble.remove();
         super.onDestroy();
     }
+
+    @Override public void onBeginningOfSpeech() {}
+    @Override public void onRmsChanged(float rmsdB) {}
+    @Override public void onBufferReceived(byte[] buffer) {}
+    @Override public void onEndOfSpeech() {}
+    @Override public void onEvent(int eventType, Bundle params) {}
 }
