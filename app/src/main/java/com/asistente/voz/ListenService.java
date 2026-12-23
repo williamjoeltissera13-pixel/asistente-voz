@@ -157,6 +157,18 @@ public class ListenService extends Service implements RecognitionListener, andro
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5));
     }
 
+    private void stayAwake() {
+        if (!awake) return;
+        handler.removeCallbacks(sleep);
+        handler.postDelayed(sleep, AWAKE_MS);
+    }
+
+    /** Saca las palabras de relleno: "abrime el tik tok por favor" -> "tik tok". */
+    private static String appName(String text) {
+        return text.replaceAll("\\b(nora|por favor|abrir|abri|abre|abrime|habre|abris|pone|pon|poneme|quiero|ver|ir a|anda a|el|la)\\b", " ")
+                .replaceAll(" +", " ").trim();
+    }
+
     private void again(long delay) {
         handler.removeCallbacks(hear);
         handler.postDelayed(hear, delay);
@@ -192,6 +204,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         String text = Commands.normalize(list.get(0));
         if (text.isEmpty()) return;
         bubble.show(text + "…");
+        stayAwake();
         // Si ya es un comando exacto, no espera a que termines.
         Map<String, String> commands = Commands.all(this);
         String action = commands.get(text);
@@ -209,8 +222,8 @@ public class ListenService extends Service implements RecognitionListener, andro
         for (String option : list) {
             String text = Commands.normalize(option);
             String action = commands.get(text);
-            if (action == null && text.matches("(abrir|abri|abre|abrime|habre) .+")) {
-                action = "abrir:" + text.substring(text.indexOf(' ') + 1);
+            if (action == null && text.matches(".*\\b(abrir|abri|abre|abrime|habre|pone|pon|poneme)\\b.+")) {
+                action = "abrir:" + appName(text);
             }
             if (action != null) { act(text, action); return; }
         }
@@ -221,11 +234,15 @@ public class ListenService extends Service implements RecognitionListener, andro
                 if (Match.similarity(text, e.getKey()) > 0.78) { act(text, e.getValue()); return; }
             }
             Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (String app : new String[]{"tiktok", "youtube", "whatsapp"}) {
+                if (Match.similarity(appName(text), app) >= 0.8) { act(text, "abrir:" + app); return; }
+            }
             for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
                 String label = info.loadLabel(getPackageManager()).toString();
-                if (Match.similarity(text, label) > 0.85) { act(text, "abrir:" + label); return; }
+                if (Match.similarity(appName(text), label) > 0.85) { act(text, "abrir:" + label); return; }
             }
             bubble.show("Oí: " + text);
+            Commands.log(this, "Oí «" + text + "» → no es un comando");
         }
         again(150);
     }
@@ -252,6 +269,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (action.equals("cerrar")) { turnOff(); return; }
         if (action.equals("apagar")) { sleepNow(); return; }
         bubble.show("✓ " + text);
+        Commands.log(this, "Oí «" + text + "» → " + action);
         if (action.equals("subir") || action.equals("bajar")) mute(false);
         control.run(action);
         // Al abrir una app se duerme enseguida; si no, espera otro comando.
@@ -271,7 +289,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         super.onDestroy();
     }
 
-    @Override public void onBeginningOfSpeech() {}
+    @Override public void onBeginningOfSpeech() { stayAwake(); }
     @Override public void onRmsChanged(float rmsdB) {}
     @Override public void onBufferReceived(byte[] buffer) {}
     @Override public void onEndOfSpeech() {}

@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '0 12 */3 * *'   # mantiene viva la firma guardada
 permissions:
   contents: write
 jobs:
@@ -10,19 +12,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Firma fija para poder actualizar sin desinstalar
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nora-firma-v1
+      - run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Nora"
+      - if: github.event_name != 'schedule'
+        uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
-      - uses: gradle/actions/setup-gradle@v4
+      - if: github.event_name != 'schedule'
+        uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
       - name: Modelo de voz en castellano
+        if: github.event_name != 'schedule'
         run: |
           curl -fsSL -o /tmp/modelo.zip https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip
           mkdir -p app/src/main/assets
           unzip -q /tmp/modelo.zip -d /tmp
           mv /tmp/vosk-model-small-es-0.42 app/src/main/assets/model-es
           echo es-0.42 > app/src/main/assets/model-es/uuid
-      - run: gradle assembleDebug --no-daemon
-      - run: |
+      - if: github.event_name != 'schedule'
+        run: gradle assembleDebug --no-daemon
+      - if: github.event_name != 'schedule'
+        run: |
           cp app/build/outputs/apk/debug/app-debug.apk asistente-voz.apk
           gh release create "v$GITHUB_RUN_NUMBER" asistente-voz.apk --title "Versión $GITHUB_RUN_NUMBER" --notes "Descargá asistente-voz.apk e instalalo."
         env:

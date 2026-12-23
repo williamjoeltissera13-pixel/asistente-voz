@@ -60,11 +60,26 @@ public class ControlService extends AccessibilityService {
         dispatchGesture(gesture.build(), null, null);
     }
 
+    /** Las apps más usadas van directo, sin adivinar. */
+    private String installed(String name) {
+        String[][] known = {
+                {"tiktok", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically.go"},
+                {"youtube", "com.google.android.youtube"},
+                {"whatsapp", "com.whatsapp", "com.whatsapp.w4b"}};
+        for (String[] app : known) {
+            if (Match.similarity(name, app[0]) < 0.8) continue;
+            for (int i = 1; i < app.length; i++) {
+                if (getPackageManager().getLaunchIntentForPackage(app[i]) != null) return app[i];
+            }
+        }
+        return null;
+    }
+
     /** Busca la app instalada que más se parezca a lo que se oyó. */
     void openApp(String name) {
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        String found = null;
-        double best = 0.6;
+        String found = installed(name);
+        double best = found == null ? 0.75 : 2;
         for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
             double score = Match.similarity(name, info.loadLabel(getPackageManager()).toString());
             if (score > best || (score == 1 && found == null)) {

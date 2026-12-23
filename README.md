@@ -8,4 +8,4 @@ App para Android que abre apps y cambia videos con la voz.
 
 Si Android bloquea Accesibilidad: Ajustes > Apps > Asistente de voz > ⋮ > Permitir ajustes restringidos.
 
-Para instalar una versión nueva, primero desinstalá la anterior.
+Desde la versión 6, las nuevas se instalan encima de la anterior.

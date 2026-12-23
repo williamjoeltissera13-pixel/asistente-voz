@@ -68,6 +68,13 @@ public class MainActivity extends Activity {
         });
         button(root, "➕  Agregar comando", 0xFF14606A, this::addDialog);
 
+        button(root, "👂  Ver lo que oyó Nora", 0xFF2A2A3D, () -> {
+            String history = Commands.history(this);
+            new AlertDialog.Builder(this).setTitle("Lo último que oyó")
+                    .setMessage(history.isEmpty() ? "Todavía nada." : history)
+                    .setPositiveButton("Cerrar", null).show();
+        });
+
         title(root, "💬 Decí «abrir» y el nombre de la app", 16);
         title(root, "Tus comandos (tocá uno para borrarlo)", 14);
         list = new LinearLayout(this);

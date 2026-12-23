@@ -41,6 +41,15 @@ final class Commands {
 
     static void setEnabled(Context c, boolean on) { prefs(c).edit().putBoolean("_prendido", on).apply(); }
 
+    /** Guarda las últimas cosas que oyó, para poder ver qué falla. */
+    static void log(Context c, String line) {
+        String[] lines = (line + "\n" + history(c)).split("\n");
+        String kept = String.join("\n", java.util.Arrays.copyOf(lines, Math.min(lines.length, 8)));
+        prefs(c).edit().putString("_historial", kept).apply();
+    }
+
+    static String history(Context c) { return prefs(c).getString("_historial", ""); }
+
     static String normalize(String s) {
         return Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9 ]", "").trim();
