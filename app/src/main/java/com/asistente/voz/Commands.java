@@ -1,0 +1,52 @@
+package com.asistente.voz;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.text.Normalizer;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** Lista de comandos: frase -> acción. Se guarda en el celular. */
+final class Commands {
+    static final String[] ACTIONS = {"siguiente", "anterior", "atras", "inicio", "tocar", "megusta",
+            "subir", "bajar", "apagar", "abrir"};
+    static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
+            "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
+            "Bajar volumen", "Dejar de escuchar", "Abrir una app"};
+
+    private static SharedPreferences prefs(Context c) {
+        SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
+        if (!p.getBoolean("_listo", false)) {
+            p.edit().putBoolean("_listo", true)
+                    .putString("siguiente", "siguiente").putString("cambiar video", "siguiente")
+                    .putString("anterior", "anterior").putString("atras", "atras")
+                    .putString("inicio", "inicio").putString("pausa", "tocar")
+                    .putString("me gusta", "megusta").putString("subir volumen", "subir")
+                    .putString("bajar volumen", "bajar").putString("dejar de escuchar", "apagar")
+                    .apply();
+        }
+        return p;
+    }
+
+    static String normalize(String s) {
+        return Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9 ]", "").trim();
+    }
+
+    static Map<String, String> all(Context c) {
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Map.Entry<String, ?> e : new java.util.TreeMap<>(prefs(c).getAll()).entrySet()) {
+            if (!e.getKey().startsWith("_")) result.put(e.getKey(), (String) e.getValue());
+        }
+        return result;
+    }
+
+    static void put(Context c, String phrase, String action) {
+        prefs(c).edit().putString(normalize(phrase), action).apply();
+    }
+
+    static void remove(Context c, String phrase) {
+        prefs(c).edit().remove(phrase).apply();
+    }
+}
