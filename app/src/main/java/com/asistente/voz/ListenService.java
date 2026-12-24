@@ -41,6 +41,8 @@ public class ListenService extends Service implements RecognitionListener, andro
     static boolean running;
     static ListenService instance;
     private HandCamera hands;
+    private CameraSign sign;
+    private long signHold;
     private boolean cameraAllowed, cameraOn;
     private String pose = "", done = "";
     private int frames;
@@ -317,6 +319,8 @@ public class ListenService extends Service implements RecognitionListener, andro
 
     // ---------- Gestos con la mano ----------
 
+    boolean cameraIsOn() { return cameraOn; }
+
     void camera(boolean on) {
         if (on && !cameraAllowed) {
             toast("Permití la cámara, apagá Nora y volvé a prenderla");
@@ -333,6 +337,8 @@ public class ListenService extends Service implements RecognitionListener, andro
     private void stopHands() {
         if (hands != null) hands.stop();
         hands = null;
+        if (sign != null) sign.remove();
+        sign = null;
     }
 
     private void startHands() {
@@ -344,10 +350,18 @@ public class ListenService extends Service implements RecognitionListener, andro
             @Override public void onCameraError() { toast("Falló la cámara"); camera(false); }
         });
         hands.start();
+        ControlService control = ControlService.instance;
+        if (control != null) {
+            sign = new CameraSign(control, () -> camera(false));
+            sign.show("📷 Prendiendo cámara…");
+        }
     }
 
     private void hand(float[] points) {
         long now = System.currentTimeMillis();
+        if (sign != null && now > signHold) {
+            sign.show(points == null ? "📷 Cámara prendida" : "✋ Veo tu mano");
+        }
         if (points == null) {
             pose = done = "";
             if (now - seenHand > 5 * 60_000) camera(false); // sin manos: se apaga sola
@@ -364,6 +378,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         ControlService control = ControlService.instance;
         if (action == null || control == null) return;
         Commands.log(this, "✋ " + name + " → " + action);
+        if (sign != null) { sign.show("✓ " + name); signHold = now + 1500; }
         if (action.equals("gestos_off")) camera(false);
         else if (action.equals("cerrar")) turnOff();
         else if (action.equals("apagar")) sleepNow();

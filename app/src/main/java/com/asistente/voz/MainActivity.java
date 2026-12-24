@@ -80,6 +80,11 @@ public class MainActivity extends Activity {
         title(root, "Tus comandos (tocá uno para borrarlo)", 14);
         button(root, "✋  Nuevo gesto con la mano", 0xFF14606A,
                 () -> startActivity(new Intent(this, GestureActivity.class)));
+        button(root, "📷  Prender / apagar cámara de gestos", 0xFF14606A, () -> {
+            ListenService service = ListenService.instance;
+            if (service == null) { toast("Primero tocá Empezar a escuchar"); return; }
+            service.camera(!service.cameraIsOn());
+        });
         gestures = new LinearLayout(this);
         gestures.setOrientation(LinearLayout.VERTICAL);
         root.addView(gestures);
