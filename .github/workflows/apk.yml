@@ -36,6 +36,15 @@ jobs:
           mv /tmp/vosk-model-small-es-0.42 app/src/main/assets/model-es
           echo es-0.42 > app/src/main/assets/model-es/uuid
           curl -fsSL -o app/src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+      - name: Modelo de voz del dueño y control de palabras
+        if: github.event_name != 'schedule'
+        run: |
+          curl -fsSL -o /tmp/spk.zip https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip
+          unzip -q /tmp/spk.zip -d /tmp
+          mv /tmp/vosk-model-spk-0.4 app/src/main/assets/model-spk
+          echo spk-0.4 > app/src/main/assets/model-spk/uuid
+          pip install -q vosk==0.3.45
+          python -c 'import vosk; m=vosk.Model("app/src/main/assets/model-es"); r={w: m.vosk_model_find_word(w) for w in "nora ejecuta comando andrómeda".split()}; print("PALABRAS", r); assert min(r.values()) >= 0'
       - if: github.event_name != 'schedule'
         run: gradle assembleDebug --no-daemon
       - if: github.event_name != 'schedule'

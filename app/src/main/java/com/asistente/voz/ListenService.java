@@ -29,6 +29,7 @@ import java.util.Map;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
+import org.vosk.SpeakerModel;
 import org.vosk.android.RecognitionListener;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
@@ -52,6 +53,7 @@ public class ListenService extends Service implements RecognitionListener, andro
     private static final long AWAKE_MS = 7000;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Model model;
+    private SpeakerModel speaker;
     private SpeechService wakeEar;
     private SpeechRecognizer commandEar;
     private Bubble bubble;
@@ -118,6 +120,11 @@ public class ListenService extends Service implements RecognitionListener, andro
         StorageService.unpack(this, "model-es", "model", loaded -> {
             if (!alive) { loaded.close(); return; }
             model = loaded;
+            try {
+                speaker = new SpeakerModel(StorageService.sync(this, "model-spk", "spk"));
+            } catch (Exception e) {
+                Commands.log(this, "✗ No pude cargar el reconocimiento de tu voz");
+            }
             sleepNow();
             Toast.makeText(this, "Decí «" + Commands.wakeWord(this) + "»", Toast.LENGTH_LONG).show();
         }, e -> fail("No pude preparar el reconocimiento de voz"));
@@ -155,8 +162,11 @@ public class ListenService extends Service implements RecognitionListener, andro
         stopEars();
         if (!alive || model == null || !getSystemService(PowerManager.class).isInteractive()) return;
         try {
-            String grammar = "[\"" + Commands.wakeWord(this) + "\", \"[unk]\"]";
-            wakeEar = new SpeechService(new Recognizer(model, 16000f, grammar), 16000f);
+            String word = Commands.wakeWord(this);
+            String grammar = "[\"" + word + "\", \"" + word + " " + VoiceId.PHRASE + "\", \"[unk]\"]";
+            Recognizer recognizer = new Recognizer(model, 16000f, grammar);
+            if (speaker != null) recognizer.setSpeakerModel(speaker);
+            wakeEar = new SpeechService(recognizer, 16000f);
             wakeEar.startListening(this);
         } catch (Exception e) {
             fail("No pude usar el micrófono");
@@ -214,6 +224,11 @@ public class ListenService extends Service implements RecognitionListener, andro
         String text = "";
         try { text = new JSONObject(json).optString(key).trim(); } catch (Exception ignored) {}
         String word = Commands.wakeWord(this);
+        // "Nora, ejecutá comando Andrómeda" todo junto: acá se puede comprobar la voz.
+        if (finished && Commands.normalize(text).contains(word + " ejecuta comando andromeda")) {
+            andromeda(json);
+            return;
+        }
         String said = Commands.normalize(text);
         boolean twice = (" " + said + " ").contains(" " + word + " " + word + " ");
         boolean alone = finished && !text.contains("[unk]") && said.equals(word)
@@ -226,6 +241,27 @@ public class ListenService extends Service implements RecognitionListener, andro
     @Override public void onFinalResult(String hypothesis) {}
     @Override public void onError(Exception e) { fail("Se cortó el micrófono"); }
     @Override public void onTimeout() {}
+
+    private void andromeda(String json) {
+        ControlService control = ControlService.instance;
+        if (control == null) return;
+        if (VoiceId.saved(this)) {
+            double distance = VoiceId.distance(this, VoiceId.vector(json));
+            Commands.log(this, String.format(java.util.Locale.ROOT, "Andrómeda: diferencia de voz %.2f", distance));
+            if (distance > VoiceId.LIMIT) {
+                Toast.makeText(this, "No reconozco esa voz", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        stopEars();
+        control.enterAndromeda();
+        handler.postDelayed(sleep, 2500);
+    }
+
+    /** La pantalla de grabar la voz necesita el micrófono libre. */
+    void pause(boolean on) {
+        if (on) stopEars(); else sleepNow();
+    }
 
     // ---------- Comandos (Google) ----------
 
@@ -259,6 +295,23 @@ public class ListenService extends Service implements RecognitionListener, andro
         // Google da varias opciones de lo que pudo oír: se prueban todas.
         for (String option : list) {
             String text = Commands.normalize(option);
+            if (text.equals("salir") || (text.contains("andromeda") && text.matches(".*(apaga|sali|cerra|desactiv).*"))) {
+                if (ControlService.instance != null) ControlService.instance.exitAndromeda();
+                sleepNow();
+                return;
+            }
+            if (text.contains("andromeda")) {
+                // Con la voz grabada no se acepta por acá, porque no se puede comprobar quién habla.
+                if (!VoiceId.saved(this) && ControlService.instance != null) {
+                    stopEars();
+                    ControlService.instance.enterAndromeda();
+                    handler.postDelayed(sleep, 2500);
+                } else {
+                    bubble.show("Decilo todo junto, con Nora");
+                    again(600);
+                }
+                return;
+            }
             boolean off = text.matches(".*\\b(apaga|apagar|apagá|cerra|cerrar)\\b.*") && text.matches(".*(camara|gesto).*");
             if (off) { act(text, "gestos_off"); return; }
             if (text.matches(".*\\bgestos?\\b.*")) { act(text, "gestos_on"); return; }
@@ -419,12 +472,14 @@ public class ListenService extends Service implements RecognitionListener, andro
 
     @Override public void onDestroy() {
         stopHands();
+        if (ControlService.instance != null) ControlService.instance.exitAndromeda();
         instance = null;
         running = false;
         if (alive) unregisterReceiver(screen);
         alive = false;
         stopEars();
         if (model != null) model.close();
+        if (speaker != null) speaker.close();
         if (bubble != null) bubble.remove();
         super.onDestroy();
     }

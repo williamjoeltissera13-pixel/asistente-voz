@@ -24,6 +24,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".GestureActivity" android:screenOrientation="portrait" />
+        <activity android:name=".VoiceActivity" android:screenOrientation="portrait" />
         <service android:name=".ControlService" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>

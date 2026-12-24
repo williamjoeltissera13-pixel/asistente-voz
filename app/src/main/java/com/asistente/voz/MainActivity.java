@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
             if (service == null) { toast("Primero tocá Empezar a escuchar"); return; }
             service.camera(!service.cameraIsOn());
         });
+        button(root, "🌌  Grabar mi voz para Andrómeda", 0xFF3A2A66,
+                () -> startActivity(new Intent(this, VoiceActivity.class)));
         gestures = new LinearLayout(this);
         gestures.setOrientation(LinearLayout.VERTICAL);
         root.addView(gestures);
