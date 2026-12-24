@@ -26,7 +26,7 @@ import java.util.TreeSet;
 import android.content.pm.ResolveInfo;
 
 public class MainActivity extends Activity {
-    private LinearLayout list;
+    private LinearLayout list, gestures;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -37,10 +37,11 @@ public class MainActivity extends Activity {
         root.addView(new OrbView(this), new LinearLayout.LayoutParams(-1, dp(170)));
         title(root, "Asistente de voz", 28);
 
-        button(root, "🎙️  1. Permitir micrófono", 0xFF2A2A3D, () -> {
+        button(root, "🎙️  1. Permitir micrófono y cámara", 0xFF2A2A3D, () -> {
             if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{
-                    Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 1);
-            else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+                    Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS,
+                    Manifest.permission.CAMERA}, 1);
+            else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
         });
         button(root, "✋  2. Activar Accesibilidad", 0xFF2A2A3D,
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -77,6 +78,12 @@ public class MainActivity extends Activity {
 
         title(root, "💬 Decí «abrir» y el nombre de la app", 16);
         title(root, "Tus comandos (tocá uno para borrarlo)", 14);
+        button(root, "✋  Nuevo gesto con la mano", 0xFF14606A,
+                () -> startActivity(new Intent(this, GestureActivity.class)));
+        gestures = new LinearLayout(this);
+        gestures.setOrientation(LinearLayout.VERTICAL);
+        root.addView(gestures);
+
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
@@ -91,10 +98,24 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        refreshGestures();
         // Si estaba prendido y el sistema lo cerró, vuelve a arrancar.
         if (Commands.enabled(this) && !ListenService.running && ControlService.instance != null
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             startForegroundService(new Intent(this, ListenService.class));
+        }
+    }
+
+    private void refreshGestures() {
+        gestures.removeAllViews();
+        for (Map.Entry<String, String> e : Gestures.actions(this).entrySet()) {
+            button(gestures, "✋ " + e.getKey() + "  →  " + describe(e.getValue()), 0xFF1C1C2B, () ->
+                    new AlertDialog.Builder(this).setTitle("¿Borrar \"" + e.getKey() + "\"?")
+                            .setPositiveButton("Borrar", (d, w) -> {
+                                Gestures.remove(this, e.getKey());
+                                refreshGestures();
+                            })
+                            .setNegativeButton("No", null).show());
         }
     }
 
@@ -156,7 +177,7 @@ public class MainActivity extends Activity {
 
     private String icon(String action) {
         if (action.startsWith("abrir:")) return "📱";
-        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇", "🛑", "🗂️", "🔔"};
+        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇", "🛑", "🗂️", "🔔", "✋", "📷"};
         for (int i = 0; i < icons.length; i++) if (Commands.ACTIONS[i].equals(action)) return icons[i];
         return "✨";
     }

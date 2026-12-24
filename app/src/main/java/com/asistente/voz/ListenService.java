@@ -1,5 +1,8 @@
 package com.asistente.voz;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -36,6 +39,12 @@ import org.vosk.android.StorageService;
  */
 public class ListenService extends Service implements RecognitionListener, android.speech.RecognitionListener {
     static boolean running;
+    static ListenService instance;
+    private HandCamera hands;
+    private boolean cameraAllowed, cameraOn;
+    private String pose = "", done = "";
+    private int frames;
+    private long seenHand;
     private static final long AWAKE_MS = 7000;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Model model;
@@ -51,8 +60,13 @@ public class ListenService extends Service implements RecognitionListener, andro
     /** Con la pantalla apagada no usa el micrófono. */
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) stopEars();
-            else sleepNow();
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                stopEars();
+                stopHands();
+            } else {
+                sleepNow();
+                if (cameraOn) startHands();
+            }
         }
     };
 
@@ -72,8 +86,19 @@ public class ListenService extends Service implements RecognitionListener, andro
                 .setContentText("Tocá acá para apagarla")
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentIntent(stop).setOngoing(true).build();
-        if (Build.VERSION.SDK_INT >= 30) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        else startForeground(1, n);
+        instance = this;
+        // La cámara se declara acá, con la app a la vista; si no, Android no deja prenderla después.
+        cameraAllowed = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        if (Build.VERSION.SDK_INT >= 30) {
+            int microphone = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            try {
+                startForeground(1, n, cameraAllowed
+                        ? microphone | ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA : microphone);
+            } catch (SecurityException e) {
+                cameraAllowed = false;
+                startForeground(1, n, microphone);
+            }
+        } else startForeground(1, n);
         ControlService control = ControlService.instance;
         if (control == null) { fail("Activá el permiso de Accesibilidad"); return START_NOT_STICKY; }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -177,17 +202,23 @@ public class ListenService extends Service implements RecognitionListener, andro
     // ---------- Palabra clave (Vosk) ----------
 
     /**
-     * Solo despierta si la frase entera es la palabra. Lo que habla un video llega
-     * rodeado de otras palabras ([unk]) y así no la activa.
+     * En silencio alcanza con el nombre solo. Con un video o música sonando hay que
+     * decirlo dos veces seguidas, así el parlante no la despierta.
      */
-    @Override public void onResult(String hypothesis) {
+    private void checkWake(String json, String key, boolean finished) {
         if (awake) return;
         String text = "";
-        try { text = new JSONObject(hypothesis).optString("text").trim(); } catch (Exception ignored) {}
-        if (!text.contains("[unk]") && Commands.normalize(text).equals(Commands.wakeWord(this))) wake();
+        try { text = new JSONObject(json).optString(key).trim(); } catch (Exception ignored) {}
+        String word = Commands.wakeWord(this);
+        String said = Commands.normalize(text);
+        boolean twice = (" " + said + " ").contains(" " + word + " " + word + " ");
+        boolean alone = finished && !text.contains("[unk]") && said.equals(word)
+                && !getSystemService(AudioManager.class).isMusicActive();
+        if (twice || alone) wake();
     }
 
-    @Override public void onPartialResult(String hypothesis) {}
+    @Override public void onResult(String hypothesis) { checkWake(hypothesis, "text", true); }
+    @Override public void onPartialResult(String hypothesis) { checkWake(hypothesis, "partial", false); }
     @Override public void onFinalResult(String hypothesis) {}
     @Override public void onError(Exception e) { fail("Se cortó el micrófono"); }
     @Override public void onTimeout() {}
@@ -224,6 +255,9 @@ public class ListenService extends Service implements RecognitionListener, andro
         // Google da varias opciones de lo que pudo oír: se prueban todas.
         for (String option : list) {
             String text = Commands.normalize(option);
+            boolean off = text.matches(".*\\b(apaga|apagar|apagá|cerra|cerrar)\\b.*") && text.matches(".*(camara|gesto).*");
+            if (off) { act(text, "gestos_off"); return; }
+            if (text.matches(".*\\bgestos?\\b.*")) { act(text, "gestos_on"); return; }
             String action = commands.get(text);
             if (action == null && text.matches(".*\\b(abrir|abri|abre|abrime|habre|pone|pon|poneme)\\b.+")) {
                 action = "abrir:" + appName(text);
@@ -272,11 +306,73 @@ public class ListenService extends Service implements RecognitionListener, andro
         // Una orden por cada "Nora": se calla, el video vuelve a sonar
         // y la estrella se esconde para no tapar el deslizamiento.
         stopEars();
-        handler.postDelayed(() -> { if (alive) control.run(action); }, 200);
+        handler.postDelayed(() -> {
+            if (!alive) return;
+            if (action.equals("gestos_on")) camera(true);
+            else if (action.equals("gestos_off")) camera(false);
+            else control.run(action);
+        }, 200);
         handler.postDelayed(sleep, 800);
     }
 
+    // ---------- Gestos con la mano ----------
+
+    void camera(boolean on) {
+        if (on && !cameraAllowed) {
+            toast("Permití la cámara, apagá Nora y volvé a prenderla");
+            return;
+        }
+        if (on == cameraOn) return;
+        cameraOn = on;
+        if (on) startHands(); else stopHands();
+        toast(on ? "✋ Cámara de gestos prendida" : "Cámara apagada");
+    }
+
+    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+
+    private void stopHands() {
+        if (hands != null) hands.stop();
+        hands = null;
+    }
+
+    private void startHands() {
+        stopHands();
+        seenHand = System.currentTimeMillis();
+        pose = done = "";
+        hands = new HandCamera(this, new HandCamera.Listener() {
+            @Override public void onFrame(Bitmap image, float[] points) { hand(points); }
+            @Override public void onCameraError() { toast("Falló la cámara"); camera(false); }
+        });
+        hands.start();
+    }
+
+    private void hand(float[] points) {
+        long now = System.currentTimeMillis();
+        if (points == null) {
+            pose = done = "";
+            if (now - seenHand > 5 * 60_000) camera(false); // sin manos: se apaga sola
+            return;
+        }
+        seenHand = now;
+        String name = Gestures.match(this, Gestures.shape(points));
+        if (name == null) { pose = ""; return; }
+        if (!name.equals(pose)) { pose = name; frames = 0; }
+        // Tiene que verse 3 veces seguidas, y no se repite hasta sacar la mano o cambiar de gesto.
+        if (++frames < 3 || name.equals(done)) return;
+        done = name;
+        String action = Gestures.actions(this).get(name);
+        ControlService control = ControlService.instance;
+        if (action == null || control == null) return;
+        Commands.log(this, "✋ " + name + " → " + action);
+        if (action.equals("gestos_off")) camera(false);
+        else if (action.equals("cerrar")) turnOff();
+        else if (action.equals("apagar")) sleepNow();
+        else if (!action.equals("gestos_on")) control.run(action);
+    }
+
     @Override public void onDestroy() {
+        stopHands();
+        instance = null;
         running = false;
         if (alive) unregisterReceiver(screen);
         alive = false;

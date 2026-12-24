@@ -35,6 +35,7 @@ jobs:
           unzip -q /tmp/modelo.zip -d /tmp
           mv /tmp/vosk-model-small-es-0.42 app/src/main/assets/model-es
           echo es-0.42 > app/src/main/assets/model-es/uuid
+          curl -fsSL -o app/src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
       - if: github.event_name != 'schedule'
         run: gradle assembleDebug --no-daemon
       - if: github.event_name != 'schedule'

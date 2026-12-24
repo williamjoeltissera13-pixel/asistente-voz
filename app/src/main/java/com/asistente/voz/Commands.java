@@ -11,10 +11,11 @@ import java.util.Map;
 final class Commands {
     static final String[] ACTIONS = {"siguiente", "anterior", "atras", "inicio", "tocar", "megusta",
             "subir", "bajar", "apagar",
-            "cerrar", "recientes", "avisos", "abrir"};
+            "cerrar", "recientes", "avisos", "gestos_on", "gestos_off", "abrir"};
     static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
             "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
-            "Bajar volumen", "Dormir (esconder la estrella)", "Apagar del todo", "Apps recientes", "Ver notificaciones", "Abrir una app"};
+            "Bajar volumen", "Dormir (esconder la estrella)", "Apagar del todo", "Apps recientes", "Ver notificaciones",
+            "Prender cámara de gestos", "Apagar cámara de gestos", "Abrir una app"};
 
     private static SharedPreferences prefs(Context c) {
         SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
