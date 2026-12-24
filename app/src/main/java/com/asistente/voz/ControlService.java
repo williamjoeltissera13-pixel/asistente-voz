@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.Arrays;
 import android.accessibilityservice.GestureDescription;
 import android.content.Intent;
@@ -49,6 +50,82 @@ public class ControlService extends AccessibilityService {
         if (shield != null) getSystemService(WindowManager.class).updateViewLayout(shield, params(on));
     }
 
+    private Pilot pilot;
+    private Pilot.Target pending;
+
+    boolean inAndromeda() { return shield != null; }
+
+    void say(String text) { if (shield != null) shield.status(text); }
+
+    /** Para leer la pantalla el bloqueo tiene que dejar de taparla un momento. */
+    private void open(Runnable work) {
+        handler.removeCallbacks(block);
+        touchable(false);
+        handler.postDelayed(() -> { if (shield != null) work.run(); }, 300);
+        handler.postDelayed(block, 1200);
+    }
+
+    private static boolean delicate(String label) {
+        return Commands.normalize(label).matches(".*\\b(enviar|envia|send|pagar|paga|pay|comprar|buy|eliminar|borrar|delete|transferir|confirmar)\\b.*");
+    }
+
+    private void press(Pilot.Target target) {
+        if (!target.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Path path = new Path();
+            path.moveTo(target.where.centerX(), target.where.centerY());
+            dispatchGesture(new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null);
+        }
+        Sounds.command();
+    }
+
+    private void choose(Pilot.Target target) {
+        pilot.hide();
+        if (target == null) { say("No encontré eso"); return; }
+        if (delicate(target.label)) {
+            pending = target;
+            say("Decí «confirmar» o «cancelar»");
+            return;
+        }
+        press(target);
+        say("✓ " + (target.label.isEmpty() ? "tocado" : target.label));
+    }
+
+    /** Órdenes que solo existen dentro de Andrómeda. Devuelve true si era una. */
+    boolean order(String heard) {
+        if (shield == null) return false;
+        String text = Commands.normalize(heard);
+        if (text.matches("(escribi|escribe|escribir|escribime) .+")) {
+            String words = heard.substring(heard.indexOf(' ') + 1);
+            open(() -> say(pilot.write(words) ? "✓ Escrito" : "Primero tocá donde querés escribir"));
+        } else if (text.equals("borrar texto") || text.equals("borra todo")) {
+            open(() -> say(pilot.write("") ? "✓ Borrado" : "No encontré dónde"));
+        } else if (text.equals("numeros") || text.equals("numero")) {
+            open(() -> { pilot.showNumbers(); say("Decí un número"); });
+        } else if (text.equals("ocultar") || text.equals("cancelar")) {
+            pilot.hide();
+            pending = null;
+            say("Cancelado");
+        } else if (text.equals("confirmar") && pending != null) {
+            Pilot.Target target = pending;
+            pending = null;
+            open(() -> { press(target); say("✓ Confirmado"); });
+        } else if (pilot.showing() && Pilot.number(text) > 0) {
+            Pilot.Target target = pilot.numbered(Pilot.number(text));
+            open(() -> choose(target));
+        } else if (text.matches("(toca|tocar|apreta|apretar) .+")) {
+            String wanted = text.substring(text.indexOf(' ') + 1);
+            open(() -> choose(pilot.find(wanted)));
+        } else if (text.equals("bajar") || text.equals("baja")) {
+            pilot.hide();
+            run("siguiente");
+        } else if (text.equals("subir") || text.equals("subi")) {
+            pilot.hide();
+            run("anterior");
+        } else return false;
+        return true;
+    }
+
     /** Solo entra si los botones de volumen van a funcionar como salida. */
     boolean enterAndromeda() {
         if (shield != null) return true;
@@ -59,6 +136,8 @@ public class ControlService extends AccessibilityService {
         }
         performGlobalAction(GLOBAL_ACTION_HOME);
         shield = new AndromedaView(this);
+        pilot = new Pilot(this);
+        pending = null;
         shield.setOnTouchListener((v, e) -> true);
         getSystemService(WindowManager.class).addView(shield, params(true));
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
@@ -70,10 +149,13 @@ public class ControlService extends AccessibilityService {
     void exitAndromeda() {
         if (shield == null) return;
         handler.removeCallbacks(block);
+        pilot.hide();
         getSystemService(WindowManager.class).removeView(shield);
         shield = null;
         unregisterReceiver(screenOff);
         Sounds.exit();
+        // Vuelve a esperar el "Nora".
+        handler.post(() -> { if (ListenService.instance != null) ListenService.instance.sleepNow(); });
     }
 
     /** Salida de emergencia: tres toques de volumen en menos de dos segundos. */
@@ -96,6 +178,7 @@ public class ControlService extends AccessibilityService {
         if (shield == null) { perform(action); return; }
         // Deja pasar el toque del propio asistente y vuelve a bloquear.
         handler.removeCallbacks(block);
+        pilot.hide();
         touchable(false);
         Sounds.command();
         handler.postDelayed(() -> perform(action), 80);

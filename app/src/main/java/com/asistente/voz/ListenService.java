@@ -158,9 +158,15 @@ public class ListenService extends Service implements RecognitionListener, andro
         mute(false);
     }
 
-    private void sleepNow() {
+    private boolean andromedaOn() {
+        return ControlService.instance != null && ControlService.instance.inAndromeda();
+    }
+
+    void sleepNow() {
         stopEars();
         if (!alive || model == null || !getSystemService(PowerManager.class).isInteractive()) return;
+        // En Andrómeda escucha de corrido, sin repetir el nombre.
+        if (andromedaOn()) { wake(); return; }
         try {
             String word = Commands.wakeWord(this);
             String grammar = "[\"" + word + "\", \"" + word + " " + VoiceId.PHRASE + "\", \"[unk]\"]";
@@ -177,9 +183,11 @@ public class ListenService extends Service implements RecognitionListener, andro
         stopEars();
         awake = true;
         mute(true);
-        bubble.visible(true);
-        bubble.show("Esperá…");
-        handler.postDelayed(sleep, AWAKE_MS);
+        if (!andromedaOn()) {
+            bubble.visible(true);
+            bubble.show("Esperá…");
+            handler.postDelayed(sleep, AWAKE_MS);
+        }
         handler.postDelayed(hear, 100);
     }
 
@@ -197,7 +205,7 @@ public class ListenService extends Service implements RecognitionListener, andro
     }
 
     private void stayAwake() {
-        if (!awake) return;
+        if (!awake || andromedaOn()) return;
         handler.removeCallbacks(sleep);
         handler.postDelayed(sleep, AWAKE_MS);
     }
@@ -279,6 +287,10 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (text.isEmpty()) return;
         bubble.show(text + "…");
         stayAwake();
+        if (andromedaOn()) {
+            ControlService.instance.say(text + "…");
+            if (text.matches("(escribi|escribe|escribir|escribime|toca|tocar|apreta|subir|bajar)\\b.*")) return;
+        }
         // Si ya es un comando exacto, no espera a que termines.
         Map<String, String> commands = Commands.all(this);
         String action = commands.get(text);
@@ -293,6 +305,11 @@ public class ListenService extends Service implements RecognitionListener, andro
         ArrayList<String> list = heard(results);
         Map<String, String> commands = Commands.all(this);
         // Google da varias opciones de lo que pudo oír: se prueban todas.
+        if (andromedaOn() && !list.isEmpty()) {
+            ControlService control = ControlService.instance;
+            if (control.order(list.get(0))) { again(1300); return; }
+            control.say("Oí: " + list.get(0));
+        }
         for (String option : list) {
             String text = Commands.normalize(option);
             if (text.equals("salir") || (text.contains("andromeda") && text.matches(".*(apaga|sali|cerra|desactiv).*"))) {
