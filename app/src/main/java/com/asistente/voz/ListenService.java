@@ -312,6 +312,12 @@ public class ListenService extends Service implements RecognitionListener, andro
         }
         for (String option : list) {
             String text = Commands.normalize(option);
+            // "buscá cómo se hace el chocolate": se respeta la frase con acentos.
+            if (text.matches("(busca|buscar|buscame|buscando) .+")) {
+                String said = option.trim();
+                act(text, "buscar:" + said.substring(said.indexOf(' ') + 1));
+                return;
+            }
             if (text.equals("salir") || (text.contains("andromeda") && text.matches(".*(apaga|sali|cerra|desactiv).*"))) {
                 if (ControlService.instance != null) ControlService.instance.exitAndromeda();
                 sleepNow();

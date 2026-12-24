@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
+import android.net.Uri;
 import android.graphics.PixelFormat;
 import android.os.Handler;
 import android.os.Looper;
@@ -206,7 +207,27 @@ public class ControlService extends AccessibilityService {
         handler.postDelayed(block, 900);
     }
 
+    /** Busca en Google con Chrome (o en YouTube si se pidió ahí). */
+    private void search(String words) {
+        boolean youtube = words.matches("(?i).+ en youtube$");
+        String query = words.replaceAll("(?i) en (youtube|google|chrome|cromo|internet)$", "");
+        Uri url = Uri.parse(youtube ? "https://www.youtube.com/results?search_query=" + Uri.encode(query)
+                : "https://www.google.com/search?q=" + Uri.encode(query));
+        Intent open = new Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .setPackage(youtube ? "com.google.android.youtube" : "com.android.chrome");
+        try {
+            startActivity(open);
+        } catch (Exception e) {
+            try {
+                startActivity(open.setPackage(null)); // con el navegador que haya
+            } catch (Exception other) {
+                Toast.makeText(this, "No pude buscar", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private void perform(String action) {
+        if (action.startsWith("buscar:")) { search(action.substring(7)); return; }
         AudioManager audio = getSystemService(AudioManager.class);
         if (action.startsWith("abrir:")) { openApp(action.substring(6)); return; }
         switch (action) {
