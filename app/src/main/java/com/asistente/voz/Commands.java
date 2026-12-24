@@ -45,7 +45,7 @@ final class Commands {
     /** Guarda las últimas cosas que oyó, para poder ver qué falla. */
     static void log(Context c, String line) {
         String[] lines = (line + "\n" + history(c)).split("\n");
-        String kept = String.join("\n", java.util.Arrays.copyOf(lines, Math.min(lines.length, 8)));
+        String kept = String.join("\n", java.util.Arrays.copyOf(lines, Math.min(lines.length, 20)));
         prefs(c).edit().putString("_historial", kept).apply();
     }
 

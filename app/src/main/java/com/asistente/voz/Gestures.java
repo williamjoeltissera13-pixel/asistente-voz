@@ -48,10 +48,28 @@ final class Gestures {
         return result;
     }
 
+    /** Para el registro: cuál gesto quedó más cerca (menos de 0.27 cuenta). */
+    static String closest(Context c, float[] shape) {
+        String best = "no tenés gestos guardados";
+        float min = Float.MAX_VALUE;
+        for (Map.Entry<String, ?> e : prefs(c).getAll().entrySet()) {
+            String value = (String) e.getValue();
+            String[] numbers = value.substring(value.lastIndexOf('|') + 1).split(",");
+            float[] saved = new float[shape.length];
+            for (int i = 0; i < saved.length; i++) saved[i] = Float.parseFloat(numbers[i]);
+            float d = distance(shape, saved);
+            if (d < min) {
+                min = d;
+                best = String.format(java.util.Locale.ROOT, "no coincide (lo más cercano: %s, %.2f)", e.getKey(), d);
+            }
+        }
+        return best;
+    }
+
     /** Devuelve el nombre del gesto que más se parece, o null. */
     static String match(Context c, float[] shape) {
         String best = null;
-        float closest = 0.17f;
+        float closest = 0.27f;
         for (Map.Entry<String, ?> e : prefs(c).getAll().entrySet()) {
             String value = (String) e.getValue();
             String[] numbers = value.substring(value.lastIndexOf('|') + 1).split(",");

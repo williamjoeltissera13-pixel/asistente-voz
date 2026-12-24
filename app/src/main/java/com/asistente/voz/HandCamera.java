@@ -44,6 +44,7 @@ final class HandCamera {
     private int rotation;
     private long last;
     private volatile boolean closed;
+    volatile String problem = "";
 
     HandCamera(Context context, Listener listener) {
         this.context = context;
@@ -76,9 +77,10 @@ final class HandCamera {
                 manager.openCamera(id, new CameraDevice.StateCallback() {
                     @Override public void onOpened(CameraDevice device) { camera = device; session(); }
                     @Override public void onDisconnected(CameraDevice device) { error(); }
-                    @Override public void onError(CameraDevice device, int code) { error(); }
+                    @Override public void onError(CameraDevice device, int code) { problem = "código " + code; error(); }
                 }, work);
             } catch (Exception e) {
+                problem = e.toString();
                 error();
             }
         });
@@ -98,6 +100,7 @@ final class HandCamera {
                         @Override public void onConfigureFailed(CameraCaptureSession s) { error(); }
                     }, work);
         } catch (Exception e) {
+            problem = e.toString();
             error();
         }
     }
@@ -125,6 +128,7 @@ final class HandCamera {
             float[] found = points;
             main.post(() -> { if (!closed) listener.onFrame(bitmap, found); });
         } catch (Exception e) {
+            problem = e.toString();
             error();
         }
     }

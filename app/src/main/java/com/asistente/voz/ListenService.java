@@ -42,7 +42,7 @@ public class ListenService extends Service implements RecognitionListener, andro
     static ListenService instance;
     private HandCamera hands;
     private CameraSign sign;
-    private long signHold;
+    private long signHold, lastNote;
     private boolean cameraAllowed, cameraOn;
     private String pose = "", done = "";
     private int frames;
@@ -324,10 +324,12 @@ public class ListenService extends Service implements RecognitionListener, andro
     void camera(boolean on) {
         if (on && !cameraAllowed) {
             toast("Permití la cámara, apagá Nora y volvé a prenderla");
+            Commands.log(this, "✗ Falta permitir la cámara y reiniciar Nora");
             return;
         }
         if (on == cameraOn) return;
         cameraOn = on;
+        Commands.log(this, on ? "📷 Cámara prendida" : "📷 Cámara apagada");
         if (on) startHands(); else stopHands();
         toast(on ? "✋ Cámara de gestos prendida" : "Cámara apagada");
     }
@@ -347,20 +349,23 @@ public class ListenService extends Service implements RecognitionListener, andro
         pose = done = "";
         hands = new HandCamera(this, new HandCamera.Listener() {
             @Override public void onFrame(Bitmap image, float[] points) { hand(points); }
-            @Override public void onCameraError() { toast("Falló la cámara"); camera(false); }
+            @Override public void onCameraError() {
+                Commands.log(ListenService.this, "✗ Falló la cámara: " + (hands == null ? "" : hands.problem));
+                toast("Falló la cámara");
+                camera(false);
+            }
         });
         hands.start();
         ControlService control = ControlService.instance;
         if (control != null) {
-            sign = new CameraSign(control, () -> camera(false));
-            sign.show("📷 Prendiendo cámara…");
+            sign = new CameraSign(control);
         }
     }
 
     private void hand(float[] points) {
         long now = System.currentTimeMillis();
         if (sign != null && now > signHold) {
-            sign.show(points == null ? "📷 Cámara prendida" : "✋ Veo tu mano");
+            sign.color(points == null ? CameraSign.ON : CameraSign.HAND);
         }
         if (points == null) {
             pose = done = "";
@@ -368,8 +373,16 @@ public class ListenService extends Service implements RecognitionListener, andro
             return;
         }
         seenHand = now;
-        String name = Gestures.match(this, Gestures.shape(points));
-        if (name == null) { pose = ""; return; }
+        float[] shape = Gestures.shape(points);
+        String name = Gestures.match(this, shape);
+        if (name == null) {
+            pose = "";
+            if (now - lastNote > 4000) {
+                lastNote = now;
+                Commands.log(this, "✋ Vi tu mano, pero " + Gestures.closest(this, shape));
+            }
+            return;
+        }
         if (!name.equals(pose)) { pose = name; frames = 0; }
         // Tiene que verse 3 veces seguidas, y no se repite hasta sacar la mano o cambiar de gesto.
         if (++frames < 3 || name.equals(done)) return;
@@ -378,7 +391,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         ControlService control = ControlService.instance;
         if (action == null || control == null) return;
         Commands.log(this, "✋ " + name + " → " + action);
-        if (sign != null) { sign.show("✓ " + name); signHold = now + 1500; }
+        if (sign != null) { sign.color(CameraSign.DONE); signHold = now + 1500; }
         if (action.equals("gestos_off")) camera(false);
         else if (action.equals("cerrar")) turnOff();
         else if (action.equals("apagar")) sleepNow();
