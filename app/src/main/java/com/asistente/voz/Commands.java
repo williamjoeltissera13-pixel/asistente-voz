@@ -11,11 +11,11 @@ import java.util.Map;
 final class Commands {
     static final String[] ACTIONS = {"siguiente", "anterior", "atras", "inicio", "tocar", "megusta",
             "subir", "bajar", "apagar",
-            "cerrar", "recientes", "avisos", "gestos_on", "gestos_off", "abrir"};
+            "cerrar", "recientes", "avisos", "gestos_on", "gestos_off", "descansar", "abrir"};
     static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
             "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
-            "Bajar volumen", "Dormir (esconder la estrella)", "Descansar (cerrar apps y apagar pantalla)", "Apps recientes", "Ver notificaciones",
-            "Prender cámara de gestos", "Apagar cámara de gestos", "Abrir una app"};
+            "Bajar volumen", "Dormir (esconder la estrella)", "Dormir (apagar la app)", "Apps recientes", "Ver notificaciones",
+            "Prender cámara de gestos", "Apagar cámara de gestos", "Descansar (cerrar todo y apagar pantalla)", "Abrir una app"};
 
     private static SharedPreferences prefs(Context c) {
         SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
@@ -62,7 +62,8 @@ final class Commands {
             if (!e.getKey().startsWith("_")) result.put(e.getKey(), (String) e.getValue());
         }
         result.put("fuera", "apagar"); // también para quien actualiza
-        for (String word : new String[]{"duerme", "duermete", "descansa", "a dormir"}) result.put(word, "cerrar");
+        for (String word : new String[]{"duerme", "duermete", "dormir", "a dormir"}) result.put(word, "cerrar");
+        for (String word : new String[]{"descansa", "descansar", "a descansar"}) result.put(word, "descansar");
         return result;
     }
 

@@ -382,9 +382,10 @@ public class ListenService extends Service implements RecognitionListener, andro
         lastTime = now;
         ControlService control = ControlService.instance;
         if (control == null) { fail("Activá el permiso de Accesibilidad"); return; }
-        if (action.equals("cerrar")) {
+        if (action.equals("cerrar")) { turnOff(); return; } // dormir: solo la app
+        if (action.equals("descansar")) {
             stopEars();
-            control.goodNight(this::turnOff);
+            control.goodNight(this::sleepNow); // Sora queda lista para cuando desbloquees
             return;
         }
         if (action.equals("apagar")) { sleepNow(); return; }
@@ -494,7 +495,8 @@ public class ListenService extends Service implements RecognitionListener, andro
         Commands.log(this, "✋ " + name + " → " + action);
         if (sign != null) { sign.color(CameraSign.DONE); signHold = now + 1500; }
         if (action.equals("gestos_off")) camera(false);
-        else if (action.equals("cerrar")) { stopHands(); control.goodNight(this::turnOff); }
+        else if (action.equals("cerrar")) turnOff();
+        else if (action.equals("descansar")) { camera(false); control.goodNight(this::sleepNow); }
         else if (action.equals("apagar")) sleepNow();
         else if (!action.equals("gestos_on")) control.run(action);
     }
