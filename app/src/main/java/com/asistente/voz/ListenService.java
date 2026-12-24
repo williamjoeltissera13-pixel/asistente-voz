@@ -176,15 +176,18 @@ public class ListenService extends Service implements RecognitionListener, andro
 
     // ---------- Palabra clave (Vosk) ----------
 
-    private void checkWake(String json, String key) {
+    /**
+     * Solo despierta si la frase entera es la palabra. Lo que habla un video llega
+     * rodeado de otras palabras ([unk]) y así no la activa.
+     */
+    @Override public void onResult(String hypothesis) {
         if (awake) return;
         String text = "";
-        try { text = Commands.normalize(new JSONObject(json).optString(key)); } catch (Exception ignored) {}
-        if ((" " + text + " ").contains(" " + Commands.wakeWord(this) + " ")) wake();
+        try { text = new JSONObject(hypothesis).optString("text").trim(); } catch (Exception ignored) {}
+        if (!text.contains("[unk]") && Commands.normalize(text).equals(Commands.wakeWord(this))) wake();
     }
 
-    @Override public void onPartialResult(String hypothesis) { checkWake(hypothesis, "partial"); }
-    @Override public void onResult(String hypothesis) { checkWake(hypothesis, "text"); }
+    @Override public void onPartialResult(String hypothesis) {}
     @Override public void onFinalResult(String hypothesis) {}
     @Override public void onError(Exception e) { fail("Se cortó el micrófono"); }
     @Override public void onTimeout() {}
