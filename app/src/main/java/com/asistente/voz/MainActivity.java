@@ -113,6 +113,12 @@ public class MainActivity extends Activity {
 
     private void refreshGestures() {
         gestures.removeAllViews();
+        for (String direction : Motion.KEYS) {
+            String action = Motion.action(this, direction);
+            if (action.isEmpty()) continue;
+            button(gestures, "☝️ Dedo " + direction + "  →  " + describe(action), 0xFF1C1C2B,
+                    () -> startActivity(new Intent(this, GestureActivity.class)));
+        }
         for (Map.Entry<String, String> e : Gestures.actions(this).entrySet()) {
             button(gestures, "✋ " + e.getKey() + "  →  " + describe(e.getValue()), 0xFF1C1C2B, () ->
                     new AlertDialog.Builder(this).setTitle("¿Borrar \"" + e.getKey() + "\"?")

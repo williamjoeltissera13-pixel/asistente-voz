@@ -41,11 +41,13 @@ public class ListenService extends Service implements RecognitionListener, andro
     static boolean running;
     static ListenService instance;
     private HandCamera hands;
+    private final Motion motion = new Motion();
+    private long poseSince;
+    private float[] previous;
     private CameraSign sign;
     private long signHold, lastNote;
     private boolean cameraAllowed, cameraOn;
     private String pose = "", done = "";
-    private int frames;
     private long seenHand;
     private static final long AWAKE_MS = 7000;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -369,10 +371,24 @@ public class ListenService extends Service implements RecognitionListener, andro
         }
         if (points == null) {
             pose = done = "";
+            previous = null;
+            motion.reset();
             if (now - seenHand > 5 * 60_000) camera(false); // sin manos: se apaga sola
             return;
         }
         seenHand = now;
+        // 1) Movimiento del índice: actúa al instante.
+        String direction = motion.add(points, now, 320);
+        if (direction != null) {
+            pose = "";
+            perform("dedo " + direction, Motion.action(this, direction), now);
+            return;
+        }
+        // 2) Pose quieta. Mientras la mano se mueve no cuenta.
+        boolean moving = previous != null
+                && Math.hypot(points[0] - previous[0], points[1] - previous[1]) > 14;
+        previous = points;
+        if (moving) { pose = ""; return; }
         float[] shape = Gestures.shape(points);
         String name = Gestures.match(this, shape);
         if (name == null) {
@@ -383,13 +399,16 @@ public class ListenService extends Service implements RecognitionListener, andro
             }
             return;
         }
-        if (!name.equals(pose)) { pose = name; frames = 0; }
+        if (!name.equals(pose)) { pose = name; poseSince = now; }
         // Tiene que verse 3 veces seguidas, y no se repite hasta sacar la mano o cambiar de gesto.
-        if (++frames < 3 || name.equals(done)) return;
+        if (now - poseSince < 250 || name.equals(done)) return;
         done = name;
-        String action = Gestures.actions(this).get(name);
+        perform(name, Gestures.actions(this).get(name), now);
+    }
+
+    private void perform(String name, String action, long now) {
         ControlService control = ControlService.instance;
-        if (action == null || control == null) return;
+        if (action == null || action.isEmpty() || control == null) return;
         Commands.log(this, "✋ " + name + " → " + action);
         if (sign != null) { sign.color(CameraSign.DONE); signHold = now + 1500; }
         if (action.equals("gestos_off")) camera(false);

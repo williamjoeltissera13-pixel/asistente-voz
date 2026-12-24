@@ -60,7 +60,7 @@ final class HandCamera {
             try {
                 detector = HandLandmarker.createFromOptions(context, HandLandmarker.HandLandmarkerOptions.builder()
                         .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
-                        .setRunningMode(RunningMode.IMAGE).setNumHands(1).build());
+                        .setRunningMode(RunningMode.VIDEO).setNumHands(1).build());
                 CameraManager manager = context.getSystemService(CameraManager.class);
                 String id = null;
                 for (String candidate : manager.getCameraIdList()) {
@@ -112,10 +112,11 @@ final class HandCamera {
     private void process(ImageReader source) {
         try (Image image = source.acquireLatestImage()) {
             long now = System.currentTimeMillis();
-            if (image == null || closed || now - last < 200) return;
+            if (image == null || closed || now - last < 50) return;
             last = now;
             Bitmap bitmap = upright(image);
-            HandLandmarkerResult result = detector.detect(new BitmapImageBuilder(bitmap).build());
+            HandLandmarkerResult result = detector.detectForVideo(
+                    new BitmapImageBuilder(bitmap).build(), android.os.SystemClock.uptimeMillis());
             float[] points = null;
             if (!result.landmarks().isEmpty()) {
                 List<NormalizedLandmark> hand = result.landmarks().get(0);
@@ -139,11 +140,14 @@ final class HandCamera {
         ByteBuffer y = planes[0].getBuffer(), u = planes[1].getBuffer(), v = planes[2].getBuffer();
         int w = image.getWidth() / 2, h = image.getHeight() / 2;
         int[] pixels = new int[w * h];
+        byte[] ys = bytes(y), us = bytes(u), vs = bytes(v);
+        int yRow = planes[0].getRowStride(), yStep = planes[0].getPixelStride();
+        int uvRow = planes[1].getRowStride(), uvStep = planes[1].getPixelStride();
         for (int row = 0; row < h; row++) {
             for (int col = 0; col < w; col++) {
-                int light = y.get(row * 2 * planes[0].getRowStride() + col * 2 * planes[0].getPixelStride()) & 0xFF;
-                int chroma = row * planes[1].getRowStride() + col * planes[1].getPixelStride();
-                int cu = (u.get(chroma) & 0xFF) - 128, cv = (v.get(chroma) & 0xFF) - 128;
+                int light = ys[row * 2 * yRow + col * 2 * yStep] & 0xFF;
+                int chroma = row * uvRow + col * uvStep;
+                int cu = (us[chroma] & 0xFF) - 128, cv = (vs[chroma] & 0xFF) - 128;
                 int r = clamp(light + (int) (1.402f * cv));
                 int g = clamp(light - (int) (0.344f * cu + 0.714f * cv));
                 int b = clamp(light + (int) (1.772f * cu));
@@ -154,6 +158,12 @@ final class HandCamera {
         Matrix turn = new Matrix();
         turn.postRotate(rotation);
         return Bitmap.createBitmap(raw, 0, 0, w, h, turn, true);
+    }
+
+    private static byte[] bytes(ByteBuffer buffer) {
+        byte[] data = new byte[buffer.remaining()];
+        buffer.get(data);
+        return data;
     }
 
     private static int clamp(int value) { return Math.max(0, Math.min(255, value)); }
