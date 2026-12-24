@@ -126,12 +126,33 @@ public class ControlService extends AccessibilityService {
         return true;
     }
 
+    /** Cierra las apps recientes (si el celu muestra el botón), bloquea la pantalla y termina. */
+    void goodNight(Runnable done) {
+        exitAndromeda();
+        performGlobalAction(GLOBAL_ACTION_RECENTS);
+        handler.postDelayed(() -> {
+            boolean closed = false;
+            for (Pilot.Target t : new Pilot(this).scan()) {
+                if (Commands.normalize(t.label).matches(".*((cerrar|borrar|limpiar|eliminar) tod|clear all|close all).*")) {
+                    closed = t.node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    break;
+                }
+            }
+            Commands.log(this, closed ? "🌙 Cerré las apps" : "🌙 No encontré el botón de cerrar todo");
+            handler.postDelayed(() -> {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+                if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+                done.run();
+            }, 900);
+        }, 1200);
+    }
+
     /** Solo entra si los botones de volumen van a funcionar como salida. */
     boolean enterAndromeda() {
         if (shield != null) return true;
         AccessibilityServiceInfo info = getServiceInfo();
         if (info == null || (info.getCapabilities() & AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS) == 0) {
-            Toast.makeText(this, "Apagá y prendé de nuevo Accesibilidad para Nora", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Apagá y prendé de nuevo Accesibilidad para Sora", Toast.LENGTH_LONG).show();
             return false;
         }
         performGlobalAction(GLOBAL_ACTION_HOME);
@@ -154,7 +175,7 @@ public class ControlService extends AccessibilityService {
         shield = null;
         unregisterReceiver(screenOff);
         Sounds.exit();
-        // Vuelve a esperar el "Nora".
+        // Vuelve a esperar el "Sora".
         handler.post(() -> { if (ListenService.instance != null) ListenService.instance.sleepNow(); });
     }
 

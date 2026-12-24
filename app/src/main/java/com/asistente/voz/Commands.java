@@ -14,7 +14,7 @@ final class Commands {
             "cerrar", "recientes", "avisos", "gestos_on", "gestos_off", "abrir"};
     static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
             "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
-            "Bajar volumen", "Dormir (esconder la estrella)", "Apagar del todo", "Apps recientes", "Ver notificaciones",
+            "Bajar volumen", "Dormir (esconder la estrella)", "Descansar (cerrar apps y apagar pantalla)", "Apps recientes", "Ver notificaciones",
             "Prender cámara de gestos", "Apagar cámara de gestos", "Abrir una app"};
 
     private static SharedPreferences prefs(Context c) {
@@ -32,7 +32,7 @@ final class Commands {
         return p;
     }
 
-    static String wakeWord(Context c) { return prefs(c).getString("_palabra", "nora"); }
+    static String wakeWord(Context c) { return prefs(c).getString("_palabra", "sora"); }
 
     static void setWakeWord(Context c, String word) {
         prefs(c).edit().putString("_palabra", normalize(word)).apply();
@@ -62,6 +62,7 @@ final class Commands {
             if (!e.getKey().startsWith("_")) result.put(e.getKey(), (String) e.getValue());
         }
         result.put("fuera", "apagar"); // también para quien actualiza
+        for (String word : new String[]{"duerme", "duermete", "descansa", "a dormir"}) result.put(word, "cerrar");
         return result;
     }
 

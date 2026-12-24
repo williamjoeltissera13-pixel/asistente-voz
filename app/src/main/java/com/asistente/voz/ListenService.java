@@ -88,7 +88,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         PendingIntent stop = PendingIntent.getService(this, 0,
                 new Intent(this, ListenService.class).setAction("parar"), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "voz")
-                .setContentTitle("Nora está prendida")
+                .setContentTitle("Sora está prendida")
                 .setContentText("Tocá acá para apagarla")
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentIntent(stop).setOngoing(true).build();
@@ -212,7 +212,7 @@ public class ListenService extends Service implements RecognitionListener, andro
 
     /** Saca las palabras de relleno: "abrime el tik tok por favor" -> "tik tok". */
     private static String appName(String text) {
-        return text.replaceAll("\\b(nora|por favor|abrir|abri|abre|abrime|habre|abris|pone|pon|poneme|quiero|ver|ir a|anda a|el|la)\\b", " ")
+        return text.replaceAll("\\b(sora|nora|por favor|abrir|abri|abre|abrime|habre|abris|pone|pon|poneme|quiero|ver|ir a|anda a|el|la)\\b", " ")
                 .replaceAll(" +", " ").trim();
     }
 
@@ -232,7 +232,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         String text = "";
         try { text = new JSONObject(json).optString(key).trim(); } catch (Exception ignored) {}
         String word = Commands.wakeWord(this);
-        // "Nora, ejecutá comando Andrómeda" todo junto: acá se puede comprobar la voz.
+        // "Sora, ejecutá comando Andrómeda" todo junto: acá se puede comprobar la voz.
         if (finished && Commands.normalize(text).contains(word + " ejecuta comando andromeda")) {
             andromeda(json);
             return;
@@ -324,7 +324,7 @@ public class ListenService extends Service implements RecognitionListener, andro
                     ControlService.instance.enterAndromeda();
                     handler.postDelayed(sleep, 2500);
                 } else {
-                    bubble.show("Decilo todo junto, con Nora");
+                    bubble.show("Decilo todo junto, con Sora");
                     again(600);
                 }
                 return;
@@ -374,10 +374,14 @@ public class ListenService extends Service implements RecognitionListener, andro
         lastTime = now;
         ControlService control = ControlService.instance;
         if (control == null) { fail("Activá el permiso de Accesibilidad"); return; }
-        if (action.equals("cerrar")) { turnOff(); return; }
+        if (action.equals("cerrar")) {
+            stopEars();
+            control.goodNight(this::turnOff);
+            return;
+        }
         if (action.equals("apagar")) { sleepNow(); return; }
         Commands.log(this, "Oí «" + text + "» → " + action);
-        // Una orden por cada "Nora": se calla, el video vuelve a sonar
+        // Una orden por cada "Sora": se calla, el video vuelve a sonar
         // y la estrella se esconde para no tapar el deslizamiento.
         stopEars();
         handler.postDelayed(() -> {
@@ -395,8 +399,8 @@ public class ListenService extends Service implements RecognitionListener, andro
 
     void camera(boolean on) {
         if (on && !cameraAllowed) {
-            toast("Permití la cámara, apagá Nora y volvé a prenderla");
-            Commands.log(this, "✗ Falta permitir la cámara y reiniciar Nora");
+            toast("Permití la cámara, apagá Sora y volvé a prenderla");
+            Commands.log(this, "✗ Falta permitir la cámara y reiniciar Sora");
             return;
         }
         if (on == cameraOn) return;
@@ -482,7 +486,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         Commands.log(this, "✋ " + name + " → " + action);
         if (sign != null) { sign.color(CameraSign.DONE); signHold = now + 1500; }
         if (action.equals("gestos_off")) camera(false);
-        else if (action.equals("cerrar")) turnOff();
+        else if (action.equals("cerrar")) { stopHands(); control.goodNight(this::turnOff); }
         else if (action.equals("apagar")) sleepNow();
         else if (!action.equals("gestos_on")) control.run(action);
     }

@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         });
         button(root, "➕  Agregar comando", 0xFF14606A, this::addDialog);
 
-        button(root, "👂  Ver lo que oyó y vio Nora", 0xFF2A2A3D, () -> {
+        button(root, "👂  Ver lo que oyó y vio Sora", 0xFF2A2A3D, () -> {
             String history = Commands.history(this);
             new AlertDialog.Builder(this).setTitle("Lo último que oyó")
                     .setMessage(history.isEmpty() ? "Todavía nada." : history)
