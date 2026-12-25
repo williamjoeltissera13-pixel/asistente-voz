@@ -21,15 +21,13 @@ final class Commands {
 
     private static SharedPreferences prefs(Context c) {
         SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
-        if (!p.getBoolean("_listo", false)) {
-            p.edit().putBoolean("_listo", true)
-                    .putString("siguiente", "siguiente").putString("cambiar video", "siguiente")
-                    .putString("anterior", "anterior").putString("atras", "atras")
-                    .putString("inicio", "inicio").putString("pausa", "tocar")
-                    .putString("me gusta", "megusta").putString("subir volumen", "subir")
-                    .putString("bajar volumen", "bajar").putString("dejar de escuchar", "apagar").putString("chau", "apagar").putString("duerme", "cerrar").putString("duermete", "cerrar")
-                    .putString("videos", "abrir:tiktok").putString("mensajes", "abrir:whatsapp")
-                    .apply();
+        // Se borra una sola vez la lista vieja; desde acá cada uno arma la suya.
+        if (!p.getBoolean("_vacia", false)) {
+            SharedPreferences.Editor edit = p.edit();
+            for (String key : p.getAll().keySet()) {
+                if (!key.startsWith("_") || key.startsWith("_voz_")) edit.remove(key);
+            }
+            edit.putBoolean("_vacia", true).apply();
         }
         return p;
     }
@@ -63,12 +61,6 @@ final class Commands {
         for (Map.Entry<String, ?> e : new java.util.TreeMap<>(prefs(c).getAll()).entrySet()) {
             if (!e.getKey().startsWith("_")) result.put(e.getKey(), (String) e.getValue());
         }
-        result.put("fuera", "apagar"); // también para quien actualiza
-        for (String word : new String[]{"duerme", "duermete", "dormir", "a dormir"}) result.put(word, "cerrar");
-        for (String word : new String[]{"descansa", "descansar", "a descansar"}) result.put(word, "descansar");
-        for (String word : new String[]{"marcar punto", "marca el punto", "mover punto", "mover el punto"}) result.put(word, "punto_marcar");
-        for (String word : new String[]{"punto", "toque", "toca el punto"}) result.put(word, "punto_tocar");
-        for (String word : new String[]{"sacar punto", "saca el punto"}) result.put(word, "punto_sacar");
         return result;
     }
 
