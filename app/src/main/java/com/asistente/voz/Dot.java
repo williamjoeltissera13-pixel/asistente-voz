@@ -77,13 +77,20 @@ final class Dot {
                         v.getLocationOnScreen(at);
                         prefs().edit().putFloat("x", at[0] + v.getWidth() / 2f)
                                 .putFloat("y", at[1] + v.getHeight() / 2f).apply();
-                        v.post(() -> { if (view == v) show(false); });
+                        v.post(() -> { if (view == v) flash(); });
                         break;
                 }
                 return true;
             }
         });
         windows.addView(view, p);
+    }
+
+    /** Se ve un momento, para saber dónde está, y se esconde solo. */
+    void flash() {
+        show(false);
+        View shown = view;
+        shown.postDelayed(() -> { if (view == shown) remove(); }, 900);
     }
 
     void remove() {

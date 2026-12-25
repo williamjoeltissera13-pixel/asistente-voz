@@ -41,8 +41,6 @@ public class ControlService extends AccessibilityService {
         dot = new Dot(this);
     }
 
-    void showDot() { if (dot != null && dot.saved()) dot.show(false); }
-
     void hideDot() { if (dot != null) dot.remove(); }
 
     // ---------- Modo Andrómeda ----------
@@ -279,7 +277,7 @@ public class ControlService extends AccessibilityService {
             Toast.makeText(this, "Arrastrá el punto a donde querés tocar", Toast.LENGTH_LONG).show();
             return;
         }
-        dot.show(false); // fijo: el toque lo atraviesa
+        dot.flash(); // se ve dónde toca; el toque lo atraviesa
         Path path = new Path();
         path.moveTo(dot.x(), dot.y());
         dispatchGesture(new GestureDescription.Builder()
