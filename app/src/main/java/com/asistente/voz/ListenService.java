@@ -59,6 +59,7 @@ public class ListenService extends Service implements RecognitionListener, andro
     private Bubble bubble;
     private boolean alive, awake, muted;
     private String lastAction = "";
+    private Speaker voice;
     private long lastTime;
     private final Runnable sleep = this::sleepNow;
     private final Runnable hear = this::hearCommand;
@@ -112,6 +113,7 @@ public class ListenService extends Service implements RecognitionListener, andro
             return START_NOT_STICKY;
         }
         alive = true;
+        voice = new Speaker(this, this::sleepNow);
         bubble = new Bubble(control, this::sleepNow);
         bubble.show("Preparando…");
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -163,6 +165,7 @@ public class ListenService extends Service implements RecognitionListener, andro
     }
 
     void sleepNow() {
+        if (voice != null && voice.talking()) return; // no se escucha a sí misma
         stopEars();
         if (!alive || model == null || !getSystemService(PowerManager.class).isInteractive()) return;
         // En Andrómeda escucha de corrido, sin repetir el nombre.
@@ -313,6 +316,9 @@ public class ListenService extends Service implements RecognitionListener, andro
             control.say("Oí: " + list.get(0));
         }
         for (String option : list) {
+            if (messages(Commands.normalize(option))) return;
+        }
+        for (String option : list) {
             String text = Commands.normalize(option);
             // "buscá cómo se hace el chocolate": se respeta la frase con acentos.
             if (text.matches("(busca|buscar|buscame|buscando) .+")) {
@@ -400,6 +406,62 @@ public class ListenService extends Service implements RecognitionListener, andro
             else control.run(action);
         }, 200);
         handler.postDelayed(sleep, 800);
+    }
+
+    // ---------- Mensajes ----------
+
+    private boolean busy() { return getSharedPreferences("mensajes", MODE_PRIVATE).getBoolean("ocupado", false); }
+
+    private void setBusy(boolean on) {
+        getSharedPreferences("mensajes", MODE_PRIVATE).edit().putBoolean("ocupado", on).apply();
+    }
+
+    /** Deja de escuchar mientras habla; al terminar vuelve sola a esperar "Sora". */
+    private void talk(String text) {
+        stopEars();
+        voice.say(text);
+    }
+
+    /** Llegó un mensaje: en modo ocupado se lee enseguida. */
+    void arrived(MessageService.Message m) {
+        if (!alive || !busy()) return;
+        m.read = true;
+        talk("Mensaje de " + m.spoken());
+    }
+
+    private void read(java.util.List<MessageService.Message> list, String none) {
+        if (list.isEmpty()) { talk(none); return; }
+        stopEars();
+        for (MessageService.Message m : list) {
+            m.read = true;
+            voice.say(m.spoken());
+        }
+    }
+
+    /** Órdenes de mensajes. Devuelve true si era una. */
+    private boolean messages(String text) {
+        boolean off = text.matches("(apaga|apagar|saca|sacar|desactiva|desactivar|sali del|quita) (el )?modo ocupado|ya no estoy ocupad[oa]");
+        boolean on = text.matches("((activa|activar|prende|prender|pone|pon) (el )?)?modo ocupado|estoy ocupad[oa]");
+        boolean all = text.matches("((lee|leeme|leer|lea) )?((los|mis) )?mensajes( nuevos)?");
+        java.util.regex.Matcher one = java.util.regex.Pattern
+                .compile("(?:(?:lee|leeme|leer|lea) )?(?:el )?(?:chat|mensajes?) (?:de )?(.+)").matcher(text);
+        boolean chat = !all && one.matches();
+        if (!off && !on && !all && !chat) return false;
+        if (off) { setBusy(false); talk("Modo ocupado apagado"); return true; }
+        if (!MessageService.allowed(this)) {
+            talk("Falta un permiso. En la pantalla que se abre, tocá Asistente de voz y activalo.");
+            try {
+                ControlService.instance.startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception e) {
+                Commands.log(this, "✗ No pude abrir el permiso de notificaciones");
+            }
+            return true;
+        }
+        if (on) { setBusy(true); talk("Modo ocupado prendido. Te leo los mensajes cuando lleguen."); }
+        else if (all) read(MessageService.unread(), "No hay mensajes nuevos");
+        else read(MessageService.from(one.group(1)), "No tengo mensajes de " + one.group(1));
+        return true;
     }
 
     // ---------- Gestos con la mano ----------
@@ -515,6 +577,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (model != null) model.close();
         if (speaker != null) speaker.close();
         if (bubble != null) bubble.remove();
+        if (voice != null) voice.close();
         super.onDestroy();
     }
 
