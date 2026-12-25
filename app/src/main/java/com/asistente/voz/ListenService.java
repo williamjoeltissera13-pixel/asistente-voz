@@ -112,6 +112,7 @@ public class ListenService extends Service implements RecognitionListener, andro
             return START_NOT_STICKY;
         }
         alive = true;
+        control.showDot();
         bubble = new Bubble(control, this::sleepNow);
         bubble.show("Preparando…");
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -503,7 +504,10 @@ public class ListenService extends Service implements RecognitionListener, andro
 
     @Override public void onDestroy() {
         stopHands();
-        if (ControlService.instance != null) ControlService.instance.exitAndromeda();
+        if (ControlService.instance != null) {
+            ControlService.instance.exitAndromeda();
+            ControlService.instance.hideDot();
+        }
         instance = null;
         running = false;
         if (alive) unregisterReceiver(screen);

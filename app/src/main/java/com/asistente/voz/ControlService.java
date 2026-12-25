@@ -34,7 +34,16 @@ public class ControlService extends AccessibilityService {
         @Override public void onReceive(Context c, Intent i) { exitAndromeda(); }
     };
 
-    @Override protected void onServiceConnected() { instance = this; }
+    private Dot dot;
+
+    @Override protected void onServiceConnected() {
+        instance = this;
+        dot = new Dot(this);
+    }
+
+    void showDot() { if (dot != null && dot.saved()) dot.show(false); }
+
+    void hideDot() { if (dot != null) dot.remove(); }
 
     // ---------- Modo Andrómeda ----------
 
@@ -96,6 +105,9 @@ public class ControlService extends AccessibilityService {
     boolean order(String heard) {
         if (shield == null) return false;
         String text = Commands.normalize(heard);
+        // Las órdenes del punto se resuelven como comandos comunes.
+        String known = Commands.all(this).get(text);
+        if (known != null && known.startsWith("punto_")) return false;
         if (text.matches("(escribi|escribe|escribir|escribime) .+")) {
             String words = heard.substring(heard.indexOf(' ') + 1);
             open(() -> say(pilot.write(words) ? "✓ Escrito" : "Primero tocá donde querés escribir"));
@@ -194,7 +206,7 @@ public class ControlService extends AccessibilityService {
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
     @Override public void onInterrupt() {}
-    @Override public void onDestroy() { exitAndromeda(); instance = null; super.onDestroy(); }
+    @Override public void onDestroy() { exitAndromeda(); hideDot(); instance = null; super.onDestroy(); }
 
     void run(String action) {
         if (shield == null) { perform(action); return; }
@@ -238,6 +250,9 @@ public class ControlService extends AccessibilityService {
             case "recientes": performGlobalAction(GLOBAL_ACTION_RECENTS); break;
             case "avisos": performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
             case "tocar": tap(1); break;
+            case "punto_marcar": dot.show(true); break;
+            case "punto_sacar": dot.remove(); break;
+            case "punto_tocar": tapDot(); break;
             case "megusta": tap(2); break;
             case "subir":
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
@@ -255,6 +270,20 @@ public class ControlService extends AccessibilityService {
         path.lineTo(m.widthPixels / 2f, m.heightPixels * toY);
         dispatchGesture(new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(path, 0, 250)).build(), null, null);
+    }
+
+    /** Toca donde está el punto. Si todavía no se marcó, lo muestra para ubicarlo. */
+    private void tapDot() {
+        if (!dot.saved()) {
+            dot.show(true);
+            Toast.makeText(this, "Arrastrá el punto a donde querés tocar", Toast.LENGTH_LONG).show();
+            return;
+        }
+        dot.show(false); // fijo: el toque lo atraviesa
+        Path path = new Path();
+        path.moveTo(dot.x(), dot.y());
+        dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null);
     }
 
     private void tap(int times) {
