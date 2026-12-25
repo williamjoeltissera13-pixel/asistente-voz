@@ -248,8 +248,11 @@ public class ControlService extends AccessibilityService {
             case "recientes": performGlobalAction(GLOBAL_ACTION_RECENTS); break;
             case "avisos": performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
             case "tocar": tap(1); break;
-            case "punto_marcar": dot.show(true); break;
-            case "punto_sacar": dot.remove(); break;
+            case "punto_marcar":
+                if (dot.use()) dot.show(true);
+                else Toast.makeText(this, "No pude ver qué app es, probá de nuevo", Toast.LENGTH_SHORT).show();
+                break;
+            case "punto_sacar": if (dot.use()) dot.forget(); break;
             case "punto_tocar": tapDot(); break;
             case "megusta": tap(2); break;
             case "subir":
@@ -270,11 +273,10 @@ public class ControlService extends AccessibilityService {
                 .addStroke(new GestureDescription.StrokeDescription(path, 0, 250)).build(), null, null);
     }
 
-    /** Toca donde está el punto. Si todavía no se marcó, lo muestra para ubicarlo. */
+    /** Toca donde está el punto de esta app. En una app sin punto no toca nada. */
     private void tapDot() {
-        if (!dot.saved()) {
-            dot.show(true);
-            Toast.makeText(this, "Arrastrá el punto a donde querés tocar", Toast.LENGTH_LONG).show();
+        if (!dot.use() || !dot.saved()) {
+            Toast.makeText(this, "No hay punto en esta app. Decí «marcar punto»", Toast.LENGTH_LONG).show();
             return;
         }
         dot.flash(); // se ve dónde toca; el toque lo atraviesa

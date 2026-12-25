@@ -10,7 +10,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 
-/** Punto blanco que marca dónde tocar. Se arrastra una vez y queda guardado. */
+/** Punto blanco que marca dónde tocar. Cada app guarda el suyo y solo sirve ahí. */
 final class Dot {
     private static final int FIXED = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -19,6 +19,7 @@ final class Dot {
     private final AccessibilityService service;
     private final WindowManager windows;
     private View view;
+    private String app = ""; // la app del punto que se está usando
 
     Dot(AccessibilityService service) {
         this.service = service;
@@ -27,11 +28,25 @@ final class Dot {
 
     private SharedPreferences prefs() { return service.getSharedPreferences("punto", Context.MODE_PRIVATE); }
 
-    boolean saved() { return prefs().contains("x"); }
+    /** Elige la app que está en pantalla. Devuelve false si no se pudo saber cuál es. */
+    boolean use() {
+        android.view.accessibility.AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return false;
+        app = root.getPackageName().toString();
+        return true;
+    }
+
+    boolean saved() { return prefs().contains("x:" + app); }
+
+    /** Borra el punto de la app elegida. */
+    void forget() {
+        remove();
+        prefs().edit().remove("x:" + app).remove("y:" + app).apply();
+    }
 
     /** Centro del punto, en coordenadas de la pantalla. */
-    float x() { return prefs().getFloat("x", 0); }
-    float y() { return prefs().getFloat("y", 0); }
+    float x() { return prefs().getFloat("x:" + app, 0); }
+    float y() { return prefs().getFloat("y:" + app, 0); }
 
     /** Muestra el punto. Con "mover" se puede arrastrar; al soltarlo queda fijo. */
     void show(boolean move) {
@@ -51,8 +66,8 @@ final class Dot {
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         android.util.DisplayMetrics m = service.getResources().getDisplayMetrics();
-        p.x = (int) (prefs().getFloat("x", m.widthPixels / 2f) - size / 2f);
-        p.y = (int) (prefs().getFloat("y", m.heightPixels / 2f) - size / 2f);
+        p.x = (int) (prefs().getFloat("x:" + app, m.widthPixels / 2f) - size / 2f);
+        p.y = (int) (prefs().getFloat("y:" + app, m.heightPixels / 2f) - size / 2f);
 
         if (move) view.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY;
@@ -75,8 +90,8 @@ final class Dot {
                         // Posición real en pantalla (tiene en cuenta la muesca de la cámara).
                         int[] at = new int[2];
                         v.getLocationOnScreen(at);
-                        prefs().edit().putFloat("x", at[0] + v.getWidth() / 2f)
-                                .putFloat("y", at[1] + v.getHeight() / 2f).apply();
+                        prefs().edit().putFloat("x:" + app, at[0] + v.getWidth() / 2f)
+                                .putFloat("y:" + app, at[1] + v.getHeight() / 2f).apply();
                         v.post(() -> { if (view == v) flash(); });
                         break;
                 }
