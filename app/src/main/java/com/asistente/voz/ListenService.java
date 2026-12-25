@@ -60,6 +60,9 @@ public class ListenService extends Service implements RecognitionListener, andro
     private boolean alive, awake, muted;
     private String lastAction = "";
     private Speaker voice;
+    private Remote remote;
+    private String waitingId;
+    private Runnable noAnswer;
     private long lastTime;
     private final Runnable sleep = this::sleepNow;
     private final Runnable hear = this::hearCommand;
@@ -114,6 +117,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         }
         alive = true;
         voice = new Speaker(this, this::sleepNow);
+        link();
         bubble = new Bubble(control, this::sleepNow);
         bubble.show("Preparando…");
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -172,8 +176,14 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (andromedaOn()) { wake(); return; }
         try {
             String word = Commands.wakeWord(this);
-            String grammar = "[\"" + word + "\", \"" + word + " " + VoiceId.PHRASE + "\", \"[unk]\"]";
-            Recognizer recognizer = new Recognizer(model, 16000f, grammar);
+            StringBuilder grammar = new StringBuilder("[\"" + word + "\", \"" + word + " " + VoiceId.PHRASE + "\"");
+            // Palabras parecidas: si suena una de estas, no la confunde con el nombre.
+            for (String other : new String[]{"hora", "ahora", "sola", "solo", "zorro", "toda", "otra", "señora", "soy", "son"}) {
+                if (!other.equals(word)) grammar.append(", \"").append(other).append('"');
+            }
+            grammar.append(", \"[unk]\"]");
+            Recognizer recognizer = new Recognizer(model, 16000f, grammar.toString());
+            recognizer.setWords(true);
             if (speaker != null) recognizer.setSpeakerModel(speaker);
             wakeEar = new SpeechService(recognizer, 16000f);
             wakeEar.startListening(this);
@@ -246,7 +256,20 @@ public class ListenService extends Service implements RecognitionListener, andro
         boolean twice = (" " + said + " ").contains(" " + word + " " + word + " ");
         boolean alone = finished && !text.contains("[unk]") && said.equals(word)
                 && !getSystemService(AudioManager.class).isMusicActive();
+        if (alone && !sure(json)) alone = false;
         if (twice || alone) wake();
+    }
+
+    /** Descarta los "Sora" que el reconocedor oyó con dudas. */
+    private static boolean sure(String json) {
+        try {
+            org.json.JSONArray words = new JSONObject(json).optJSONArray("result");
+            if (words == null) return true;
+            for (int i = 0; i < words.length(); i++) {
+                if (words.getJSONObject(i).optDouble("conf", 1) < 0.85) return false;
+            }
+        } catch (Exception ignored) {}
+        return true;
     }
 
     @Override public void onResult(String hypothesis) { checkWake(hypothesis, "text", true); }
@@ -316,6 +339,7 @@ public class ListenService extends Service implements RecognitionListener, andro
             control.say("Oí: " + list.get(0));
         }
         for (String option : list) {
+            if (toOther(option)) return;
             if (messages(Commands.normalize(option))) return;
         }
         for (String option : list) {
@@ -406,6 +430,72 @@ public class ListenService extends Service implements RecognitionListener, andro
             else control.run(action);
         }, 200);
         handler.postDelayed(sleep, 800);
+    }
+
+    // ---------- Otros celulares ----------
+
+    /** Se conecta (o se desconecta) según lo que esté guardado. */
+    void link() {
+        if (remote != null) remote.close();
+        remote = null;
+        if (!Remote.ready(this)) return;
+        try {
+            remote = new Remote(this, new Remote.Listener() {
+                @Override public String order(String action) { return fromOther(action); }
+                @Override public void answer(String id, String name, String result) {
+                    if (!id.equals(waitingId)) return;
+                    waitingId = null;
+                    handler.removeCallbacks(noAnswer);
+                    talk(result);
+                }
+            });
+        } catch (Exception e) {
+            Commands.log(this, "✗ No pude conectar con tus otros celulares");
+        }
+    }
+
+    private static final String REMOTE_ACTIONS =
+            "siguiente|anterior|atras|inicio|tocar|megusta|subir|bajar|recientes|avisos|punto_tocar|(abrir|buscar):.+";
+
+    /** Llegó una orden de otro de tus celulares. */
+    private String fromOther(String action) {
+        ControlService control = ControlService.instance;
+        if (control == null || !action.matches(REMOTE_ACTIONS)) return "No pude hacerlo";
+        if (!getSystemService(PowerManager.class).isInteractive()
+                || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return "Está bloqueado";
+        Commands.log(this, "📲 Orden de otro celular → " + action);
+        control.run(action);
+        return "Listo";
+    }
+
+    /** "en tablet siguiente": manda la orden a ese celular. */
+    private boolean toOther(String said) {
+        if (remote == null) return false;
+        String[] words = said.trim().split(" +", 3);
+        if (words.length < 3 || !words[0].equalsIgnoreCase("en")) return false;
+        String target = Commands.normalize(words[1]);
+        String order = Commands.normalize(words[2]);
+        String action = Commands.all(this).get(order);
+        if (action == null) {
+            String[][] basic = {{"siguiente", "siguiente"}, {"anterior", "anterior"}, {"atras", "atras"},
+                    {"inicio", "inicio"}, {"pausa", "tocar"}, {"me gusta", "megusta"}, {"subir volumen", "subir"},
+                    {"bajar volumen", "bajar"}, {"toque", "punto_tocar"}, {"punto", "punto_tocar"}};
+            for (String[] b : basic) if (order.equals(b[0])) action = b[1];
+        }
+        if (action == null && order.matches("(abrir|abri|abre|abrime) .+")) action = "abrir:" + appName(order);
+        if (action == null && order.matches("(busca|buscar|buscame) .+")) {
+            action = "buscar:" + words[2].substring(words[2].indexOf(' ') + 1);
+        }
+        if (action == null || !action.matches(REMOTE_ACTIONS)) {
+            talk("Esa orden no se puede mandar");
+            return true;
+        }
+        stopEars();
+        handler.removeCallbacks(noAnswer);
+        waitingId = remote.send(target, action);
+        noAnswer = () -> { waitingId = null; talk("No contesta " + target); };
+        handler.postDelayed(noAnswer, 6000);
+        return true;
     }
 
     // ---------- Mensajes ----------
@@ -578,6 +668,8 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (speaker != null) speaker.close();
         if (bubble != null) bubble.remove();
         if (voice != null) voice.close();
+        if (remote != null) remote.close();
+        handler.removeCallbacks(noAnswer);
         super.onDestroy();
     }
 

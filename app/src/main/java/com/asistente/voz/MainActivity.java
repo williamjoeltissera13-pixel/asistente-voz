@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
                     Uri.parse("package:" + getPackageName())));
         });
         button(root, "➕  Agregar comando", 0xFF14606A, this::addDialog);
+        button(root, "📲  Otros celulares", 0xFF6C3CF0, () -> DevicesDialog.show(this));
 
         button(root, "👂  Ver lo que oyó y vio Sora", 0xFF2A2A3D, () -> {
             String history = Commands.history(this);
