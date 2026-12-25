@@ -12,12 +12,15 @@ final class Commands {
     static final String[] ACTIONS = {"siguiente", "anterior", "atras", "inicio", "tocar", "megusta",
             "subir", "bajar", "apagar",
             "cerrar", "recientes", "avisos", "gestos_on", "gestos_off", "descansar",
-            "punto_marcar", "punto_tocar", "punto_sacar", "abrir"};
+            "punto_marcar", "punto_tocar", "punto_sacar",
+            "leer_mensajes", "leer_chat", "ocupado_si", "ocupado_no", "abrir"};
     static final String[] NAMES = {"Video siguiente", "Video anterior", "Atrás", "Ir a inicio",
             "Pausar / seguir (tocar el centro)", "Me gusta (doble toque)", "Subir volumen",
             "Bajar volumen", "Dormir (esconder la estrella)", "Dormir (apagar la app)", "Apps recientes", "Ver notificaciones",
             "Prender cámara de gestos", "Apagar cámara de gestos", "Descansar (cerrar todo y apagar pantalla)",
-            "Marcar o mover el punto", "Tocar donde está el punto", "Sacar el punto", "Abrir una app"};
+            "Marcar o mover el punto", "Tocar donde está el punto", "Sacar el punto",
+            "Leer mensajes nuevos", "Leer un chat (después decí el nombre)", "Prender modo ocupado",
+            "Apagar modo ocupado", "Abrir una app"};
 
     private static SharedPreferences prefs(Context c) {
         SharedPreferences p = c.getSharedPreferences("comandos", Context.MODE_PRIVATE);
@@ -28,6 +31,14 @@ final class Commands {
                 if (!key.startsWith("_") || key.startsWith("_voz_")) edit.remove(key);
             }
             edit.putBoolean("_vacia", true).apply();
+        }
+        // Las de mensajes vienen puestas, pero se pueden borrar y cambiar como las demás.
+        if (!p.getBoolean("_mensajes", false)) {
+            p.edit().putBoolean("_mensajes", true)
+                    .putString("lee mensajes", "leer_mensajes").putString("mensajes", "leer_mensajes")
+                    .putString("chat", "leer_chat").putString("lee el chat de", "leer_chat")
+                    .putString("modo ocupado", "ocupado_si").putString("apaga modo ocupado", "ocupado_no")
+                    .apply();
         }
         return p;
     }

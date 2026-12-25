@@ -322,7 +322,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         // Si ya es un comando exacto, no espera a que termines.
         Map<String, String> commands = Commands.all(this);
         String action = commands.get(text);
-        if (action == null) return;
+        if (action == null || action.equals("leer_chat")) return;
         for (String phrase : commands.keySet()) if (phrase.startsWith(text + " ")) return;
         commandEar.cancel();
         act(text, action);
@@ -340,7 +340,7 @@ public class ListenService extends Service implements RecognitionListener, andro
         }
         for (String option : list) {
             if (toOther(option)) return;
-            if (messages(Commands.normalize(option))) return;
+            if (chat(Commands.normalize(option))) return;
         }
         for (String option : list) {
             String text = Commands.normalize(option);
@@ -419,6 +419,7 @@ public class ListenService extends Service implements RecognitionListener, andro
             return;
         }
         if (action.equals("apagar")) { sleepNow(); return; }
+        if (isMessage(action)) { message(action, null); return; }
         Commands.log(this, "Oí «" + text + "» → " + action);
         // Una orden por cada "Sora": se calla, el video vuelve a sonar
         // y la estrella se esconde para no tapar el deslizamiento.
@@ -528,16 +529,21 @@ public class ListenService extends Service implements RecognitionListener, andro
         }
     }
 
-    /** Órdenes de mensajes. Devuelve true si era una. */
-    private boolean messages(String text) {
-        boolean off = text.matches("(apaga|apagar|saca|sacar|desactiva|desactivar|sali del|quita) (el )?modo ocupado|ya no estoy ocupad[oa]");
-        boolean on = text.matches("((activa|activar|prende|prender|pone|pon) (el )?)?modo ocupado|estoy ocupad[oa]");
-        boolean all = text.matches("((lee|leeme|leer|lea) )?((los|mis) )?mensajes( nuevos)?");
-        java.util.regex.Matcher one = java.util.regex.Pattern
-                .compile("(?:(?:lee|leeme|leer|lea) )?(?:el )?(?:chat|mensajes?) (?:de )?(.+)").matcher(text);
-        boolean chat = !all && one.matches();
-        if (!off && !on && !all && !chat) return false;
-        if (off) { setBusy(false); talk("Modo ocupado apagado"); return true; }
+    /** "chat Ana": una frase de «Leer un chat» seguida del nombre. */
+    private boolean chat(String text) {
+        for (Map.Entry<String, String> e : Commands.all(this).entrySet()) {
+            if (!e.getValue().equals("leer_chat") || !text.startsWith(e.getKey() + " ")) continue;
+            message("leer_chat", text.substring(e.getKey().length() + 1));
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isMessage(String action) { return action.matches("leer_mensajes|leer_chat|ocupado_si|ocupado_no"); }
+
+    /** Sin nombre, "leer un chat" lee los nuevos. */
+    private void message(String action, String name) {
+        if (action.equals("ocupado_no")) { setBusy(false); talk("Modo ocupado apagado"); return; }
         if (!MessageService.allowed(this)) {
             talk("Falta un permiso. En la pantalla que se abre, tocá Asistente de voz y activalo.");
             try {
@@ -546,12 +552,11 @@ public class ListenService extends Service implements RecognitionListener, andro
             } catch (Exception e) {
                 Commands.log(this, "✗ No pude abrir el permiso de notificaciones");
             }
-            return true;
+            return;
         }
-        if (on) { setBusy(true); talk("Modo ocupado prendido. Te leo los mensajes cuando lleguen."); }
-        else if (all) read(MessageService.unread(), "No hay mensajes nuevos");
-        else read(MessageService.from(one.group(1)), "No tengo mensajes de " + one.group(1));
-        return true;
+        if (action.equals("ocupado_si")) { setBusy(true); talk("Modo ocupado prendido. Te leo los mensajes cuando lleguen."); }
+        else if (name == null) read(MessageService.unread(), "No hay mensajes nuevos");
+        else read(MessageService.from(name), "No tengo mensajes de " + name);
     }
 
     // ---------- Gestos con la mano ----------
@@ -646,7 +651,8 @@ public class ListenService extends Service implements RecognitionListener, andro
         if (action == null || action.isEmpty() || control == null) return;
         Commands.log(this, "✋ " + name + " → " + action);
         if (sign != null) { sign.color(CameraSign.DONE); signHold = now + 1500; }
-        if (action.equals("gestos_off")) camera(false);
+        if (isMessage(action)) message(action, null);
+        else if (action.equals("gestos_off")) camera(false);
         else if (action.equals("cerrar")) turnOff();
         else if (action.equals("descansar")) { camera(false); control.goodNight(this::sleepNow); }
         else if (action.equals("apagar")) sleepNow();

@@ -191,7 +191,7 @@ public class MainActivity extends Activity {
 
     private String icon(String action) {
         if (action.startsWith("abrir:")) return "📱";
-        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇", "🛑", "🗂️", "🔔", "✋", "📷", "🌙", "⚪", "👆", "❌"};
+        String[] icons = {"⬇️", "⬆️", "↩️", "🏠", "⏯️", "❤️", "🔊", "🔉", "🔇", "🛑", "🗂️", "🔔", "✋", "📷", "🌙", "⚪", "👆", "❌", "💬", "🗨️", "🤫", "🔈"};
         for (int i = 0; i < icons.length; i++) if (Commands.ACTIONS[i].equals(action)) return icons[i];
         return "✨";
     }
